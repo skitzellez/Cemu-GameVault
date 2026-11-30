@@ -68,6 +68,9 @@ public:
 	bool is_screen_active() { return m_screen_active; }
 	bool is_screen_active_toggle() { return m_screen_active_toggle; }
 	void set_screen_toggle(bool toggle) {m_screen_active_toggle = toggle;}
+	// Game Vault: no buttons or sticks reach the game from here (the Pro Controller sends them), touch still does
+	void set_muted(bool muted) { m_muted.store(muted, std::memory_order_relaxed); }
+	bool is_muted() const { return m_muted.load(std::memory_order_relaxed); }
 
 	static std::string_view get_button_name(ButtonId id);
 
@@ -95,6 +98,7 @@ private:
 	bool m_mic_active = false;
 	bool m_screen_active = false;
 	bool m_screen_active_toggle = false;
+	std::atomic_bool m_muted{ false };
 	uint32be m_last_holdvalue = 0;
 
 	std::chrono::high_resolution_clock::time_point m_last_hold_change{}, m_last_pulse{};

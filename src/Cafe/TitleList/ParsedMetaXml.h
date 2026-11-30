@@ -17,6 +17,7 @@ struct ParsedMetaXml
 	std::array<std::string, 12> m_publisher;
 
 	uint32 m_olv_accesskey;
+	uint32 m_drc_use = 0xFFFFFFFF; // the GamePad: 1 used, 2 needed (Captain Toad 2, Breath of the Wild 1)
 
 	std::string GetShortName(CafeConsoleLanguage languageId) const
 	{
@@ -108,6 +109,8 @@ struct ParsedMetaXml
 				if (index != -1)
 					parsedMetaXml->m_publisher[index] = child.text().as_string();
 			}
+			else if (name == "drc_use")
+				parsedMetaXml->m_drc_use = child.text().as_uint(0xFFFFFFFF);
 			else if (boost::starts_with(name, L"olv_accesskey"))
 				parsedMetaXml->m_olv_accesskey = child.text().as_uint(-1);
 		}

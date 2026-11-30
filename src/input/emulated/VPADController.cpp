@@ -51,6 +51,7 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 	controllers_update_states();
 	m_mic_active = false;
 	m_screen_active = false;
+	const bool muted = is_muted();
 	for (uint32 i = kButtonId_A; i < kButtonId_Max; ++i)
 	{
 		// axis will be aplied later
@@ -70,6 +71,8 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 
 				continue;
 			}
+			if (muted)
+				continue;
 
 			status.hold |= value;
 		}
@@ -77,7 +80,7 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 
 	m_homebutton_down |= is_home_down();
 
-	const auto axis = get_axis();
+	const auto axis = muted ? glm::vec2{} : get_axis();
 	status.leftStick.x = axis.x;
 	status.leftStick.y = axis.y;
 
@@ -95,7 +98,7 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 	else if (axis.y >= kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_L_UP) && axis.y >= kHoldAxisThreshold))
 		status.hold |= VPAD_STICK_L_UP;
 
-	const auto rotation = get_rotation();
+	const auto rotation = muted ? glm::vec2{} : get_rotation();
 	status.rightStick.x = rotation.x;
 	status.rightStick.y = rotation.y;
 

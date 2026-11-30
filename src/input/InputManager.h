@@ -41,6 +41,14 @@ public:
 	constexpr static size_t kMaxController = 8;
 	constexpr static size_t kMaxVPADControllers = 2;
 	constexpr static size_t kMaxWPADControllers = 7;
+#if defined(CEMU_UWP)
+	// Game Vault: player 1's Xbox pad as a Pro Controller while the GamePad lies on the table. It takes the first
+	// wireless channel (games take that one as player 1), uses the last player slot and is never saved.
+	constexpr static size_t kCompanionPlayer = kMaxController - 1;
+	bool set_companion(EmulatedControllerPtr controller);
+	void clear_companion();
+	bool has_companion() const;
+#endif
 	
 	void load() noexcept;
 	bool load(size_t player_index, std::string_view filename = {});
@@ -123,6 +131,9 @@ private:
 	mutable std::shared_mutex m_mutex;
 	std::array<EmulatedControllerPtr, kMaxVPADControllers> m_vpad;
 	std::array<EmulatedControllerPtr, kMaxWPADControllers> m_wpad;
+#if defined(CEMU_UWP)
+	EmulatedControllerPtr m_companion;
+#endif
 
 	std::array<bool, kMaxController> m_is_gameprofile_set{};
 #if defined(CEMU_UWP)

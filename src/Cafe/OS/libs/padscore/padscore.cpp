@@ -91,6 +91,23 @@ void padscoreExport_WPADGetBatteryLevel(PPCInterpreter_t* hCPU)
 	osLib_returnFromFunction(hCPU, (uint32)WPADBatteryLevel::FULL);
 }
 
+// Game Vault: games turn on the Pro Controller (URCC) themselves, so this tells which games support it
+static std::atomic_bool s_titleEnabledUrcc{ false };
+
+namespace padscore
+{
+	bool TitleEnabledProController() { return s_titleEnabledUrcc.load(std::memory_order_relaxed); }
+	void ResetTitleProController() { s_titleEnabledUrcc.store(false, std::memory_order_relaxed); }
+}
+
+void padscoreExport_WPADEnableURCC(PPCInterpreter_t* hCPU)
+{
+	ppcDefineParamS32(enable, 0);
+	if (enable != 0 && !s_titleEnabledUrcc.exchange(true))
+		cemuLog_log(LogType::Force, "Game Vault: this game turned on the Pro Controller (WPADEnableURCC)");
+	osLib_returnFromFunction(hCPU, 0);
+}
+
 void padscoreExport_WPADProbe(PPCInterpreter_t* hCPU)
 {
 	ppcDefineParamU32(channel, 0);
@@ -778,6 +795,8 @@ namespace padscore
 		{
 			cafeExportRegister("padscore", WPADIsMplsAttached, LogType::InputAPI);
 			cafeExportRegister("padscore", WPADGetAccGravityUnit, LogType::InputAPI);
+
+			osLib_addFunction("padscore", "WPADEnableURCC", padscoreExport_WPADEnableURCC);
 
 			// wpad
 			//osLib_addFunction("padscore", "WPADInit", padscore::export_WPADInit);

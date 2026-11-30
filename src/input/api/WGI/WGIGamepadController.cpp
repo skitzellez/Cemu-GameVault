@@ -56,6 +56,17 @@ uint32 GamepadListVersion()
 	return s_gamepadListVersion.load(std::memory_order_acquire);
 }
 
+// when a player last aimed on the GamePad screen, in steady clock milliseconds
+std::atomic<sint64> s_lastTouchAim{ 0 };
+constexpr auto kAimHoldTime = std::chrono::milliseconds(200);
+constexpr auto kStickTapTime = std::chrono::milliseconds(90);
+
+sint64 SteadyMilliseconds()
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 constexpr std::string_view kEncodedStablePrefix = "stable-v1:";
 constexpr std::string_view kLegacyStablePrefix = "stable:";
 
@@ -91,6 +102,16 @@ std::optional<std::string> DecodeStableIdentity(std::string_view encoded)
 	return result;
 }
 
+}
+
+namespace CemuUwp
+{
+// someone is aiming on the GamePad screen right now
+bool TouchAimActive()
+{
+	const sint64 last = s_lastTouchAim.load(std::memory_order_relaxed);
+	return last != 0 && SteadyMilliseconds() - last < 150;
+}
 }
 
 WGIGamepadController::WGIGamepadController(uint32 index, Binding binding)
@@ -334,6 +355,19 @@ void WGIGamepadController::load(const pugi::xml_node& node)
 		m_virtualPositionActive = false;
 }
 
+void WGIGamepadController::set_touch_role(TouchRole role)
+{
+	std::scoped_lock lock(m_virtualPositionMutex);
+	m_touchRole = role;
+	m_aimHeld = m_aiming = m_swallowTouchButtons = m_virtualPositionActive = false;
+}
+
+bool WGIGamepadController::UsesTouchAimLocked() const
+{
+	return m_virtualPositionEnabled && m_virtualPositionActivation == VirtualPositionActivation::HoldStickButton &&
+		(m_touchRole == TouchRole::GamePad || m_touchRole == TouchRole::Companion);
+}
+
 bool WGIGamepadController::virtual_position_enabled() const
 {
 	std::scoped_lock lock(m_virtualPositionMutex);
@@ -405,11 +439,33 @@ bool WGIGamepadController::UpdateVirtualPosition(const GamepadReading& reading)
 	std::scoped_lock lock(m_virtualPositionMutex);
 
 	const bool useLeftStick = m_virtualPositionStick == VirtualPositionStick::Left;
-	const bool activated = m_virtualPositionActivation == VirtualPositionActivation::Always ||
-		HasButton(reading, useLeftStick ? GamepadButtons::LeftThumbstick : GamepadButtons::RightThumbstick);
-	const bool wasActive = m_virtualPositionActive;
-	m_virtualPositionActive = m_virtualPositionEnabled && activated;
-	if (!m_virtualPositionActive)
+	const bool stickPressed = HasButton(reading, useLeftStick ? GamepadButtons::LeftThumbstick : GamepadButtons::RightThumbstick);
+	bool wasActive = m_virtualPositionActive;
+	bool driving = false; // the stick moves the pointer
+	if (UsesTouchAimLocked())
+	{
+		wasActive = m_aiming;
+		if (stickPressed && !m_aimHeld)
+			m_aimHeldSince = now;
+		if (!stickPressed && m_aimHeld && !m_aiming)
+			m_stickTapUntil = now + kStickTapTime;
+		m_aimHeld = stickPressed;
+		m_aiming = stickPressed && now - m_aimHeldSince >= kAimHoldTime;
+		const bool aPressed = HasButton(reading, GamepadButtons::A);
+		m_swallowTouchButtons = m_aiming || (m_swallowTouchButtons && (aPressed || reading.RightTrigger > 0.1));
+		m_virtualPositionActive = m_aiming && m_touchRole == TouchRole::GamePad && (aPressed || reading.RightTrigger > 0.5);
+		driving = m_aiming;
+		if (m_aiming && m_touchRole == TouchRole::GamePad)
+			s_lastTouchAim.store(SteadyMilliseconds(), std::memory_order_relaxed);
+	}
+	else
+	{
+		const bool activated = m_virtualPositionActivation == VirtualPositionActivation::Always || stickPressed;
+		m_virtualPositionActive = m_virtualPositionEnabled && activated && m_touchRole != TouchRole::None &&
+			m_touchRole != TouchRole::Companion;
+		driving = m_virtualPositionActive;
+	}
+	if (!driving)
 	{
 		m_previousVirtualPosition = m_virtualPosition;
 		m_lastVirtualPositionUpdate = now;
@@ -444,6 +500,8 @@ void WGIGamepadController::DeactivateVirtualPosition()
 {
 	std::scoped_lock lock(m_virtualPositionMutex);
 	m_virtualPositionActive = false;
+	m_aimHeld = m_aiming = m_swallowTouchButtons = false;
+	m_stickTapUntil = {};
 	m_previousVirtualPosition = m_virtualPosition;
 	m_lastVirtualPositionUpdate = std::chrono::steady_clock::now();
 }
@@ -577,6 +635,21 @@ ControllerState WGIGamepadController::raw_state()
 			result.axis = {};
 		else
 			result.rotation = {};
+	}
+	if (connected)
+	{
+		std::scoped_lock lock(m_virtualPositionMutex);
+		if (UsesTouchAimLocked())
+		{
+			// the click reaches the game after a short press, never while it is held to aim
+			result.buttons.SetButtonState(m_virtualPositionStick == VirtualPositionStick::Left ? 6 : 7,
+				std::chrono::steady_clock::now() < m_stickTapUntil);
+			if (m_swallowTouchButtons)
+			{
+				result.buttons.SetButtonState(12, false);
+				result.trigger.y = 0.0f;
+			}
+		}
 	}
 	return result;
 }

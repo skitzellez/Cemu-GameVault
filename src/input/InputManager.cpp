@@ -859,6 +859,13 @@ bool InputManager::save(size_t player_index, std::string_view filename)
 	auto emulated_controller = get_controller(player_index);
 	if (!emulated_controller)
 		return false;
+#if defined(CEMU_UWP)
+	{
+		std::shared_lock lock(m_mutex);
+		if (emulated_controller == m_companion)
+			return true;
+	}
+#endif
 
 	fs::path file_path = ActiveSettings::GetConfigPath("controllerProfiles");
 	fs::create_directories(file_path);
@@ -1031,6 +1038,49 @@ EmulatedControllerPtr InputManager::set_controller(EmulatedControllerPtr control
 	cemu_assert_debug(false);
 	return prev_controller;
 }
+
+#if defined(CEMU_UWP)
+bool InputManager::set_companion(EmulatedControllerPtr controller)
+{
+	std::scoped_lock lock(m_mutex);
+	if (!controller || m_wpad.back())
+		return false;
+	for (const auto& pad : m_wpad)
+	{
+		if (pad && pad->player_index() == kCompanionPlayer)
+			return false;
+	}
+	for (size_t i = m_wpad.size() - 1; i > 0; --i)
+		m_wpad[i] = m_wpad[i - 1];
+	m_wpad[0] = controller;
+	m_companion = std::move(controller);
+	return true;
+}
+
+void InputManager::clear_companion()
+{
+	EmulatedControllerPtr removed; // let go outside the lock
+	std::scoped_lock lock(m_mutex);
+	removed.swap(m_companion);
+	if (!removed)
+		return;
+	for (size_t i = 0; i < m_wpad.size(); ++i)
+	{
+		if (m_wpad[i] != removed)
+			continue;
+		for (size_t k = i; k + 1 < m_wpad.size(); ++k)
+			m_wpad[k] = m_wpad[k + 1];
+		m_wpad.back().reset();
+		return;
+	}
+}
+
+bool InputManager::has_companion() const
+{
+	std::shared_lock lock(m_mutex);
+	return m_companion && std::find(m_wpad.cbegin(), m_wpad.cend(), m_companion) != m_wpad.cend();
+}
+#endif
 
 EmulatedControllerPtr InputManager::set_controller(size_t player_index, EmulatedController::Type type)
 {

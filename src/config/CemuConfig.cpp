@@ -359,6 +359,7 @@ XMLConfigParser CemuConfig::Load(XMLConfigParser& parser)
 	uwp_display.default_layout = uwpDisplay.get("DefaultLayout", uwp_display.default_layout);
 	uwp_display.swap_screens = uwpDisplay.get("SwapScreens", uwp_display.swap_screens);
 	uwp_display.touch_cursor = uwpDisplay.get("TouchCursor", uwp_display.touch_cursor);
+	uwp_display.player_one_controller = uwpDisplay.get("PlayerOneController", uwp_display.player_one_controller);
 	uwp_display.toggle_swap_binding = uwpDisplay.get("ToggleSwapBinding", uwp_display.toggle_swap_binding);
 	uwp_display.quick_menu_binding = uwpDisplay.get("QuickMenuBinding", uwp_display.quick_menu_binding);
 	uwp_display.quick_menu_binding = UwpQuickMenuBinding::Normalize(uwp_display.quick_menu_binding.GetValue());
@@ -371,6 +372,7 @@ XMLConfigParser CemuConfig::Load(XMLConfigParser& parser)
 		if (entry.title_id == 0)
 			continue;
 		entry.layout = element.get("Layout", uwp_display.default_layout.GetValue());
+		entry.controller = element.get("Controller", entry.controller);
 		uwp_display.game_layouts[entry.title_id] = std::move(entry);
 	}
 
@@ -614,6 +616,7 @@ XMLConfigParser CemuConfig::Save(XMLConfigParser& parser)
 	uwpDisplay.set("DefaultLayout", uwp_display.default_layout.GetValue());
 	uwpDisplay.set("SwapScreens", uwp_display.swap_screens.GetValue());
 	uwpDisplay.set("TouchCursor", uwp_display.touch_cursor.GetValue());
+	uwpDisplay.set("PlayerOneController", uwp_display.player_one_controller.GetValue());
 	uwpDisplay.set("ToggleSwapBinding", uwp_display.toggle_swap_binding.GetValue().c_str());
 	uwpDisplay.set("QuickMenuBinding", UwpQuickMenuBinding::Normalize(uwp_display.quick_menu_binding.GetValue()).c_str());
 	auto uwpGameLayouts = uwpDisplay.set("GameLayouts");
@@ -622,6 +625,7 @@ XMLConfigParser CemuConfig::Save(XMLConfigParser& parser)
 		auto node = uwpGameLayouts.set("Entry");
 		node.set_attribute("TitleId", (sint64)titleId);
 		node.set("Layout", entry.layout);
+		node.set("Controller", entry.controller);
 	}
 
 	auto uwpScreenScraper = uwp.set("ScreenScraper");

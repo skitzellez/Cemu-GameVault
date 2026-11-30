@@ -40,6 +40,7 @@ struct UwpGameLayoutEntry
 {
 	uint64 title_id = 0;
 	sint32 layout = 0;
+	sint32 controller = -1; // player 1: -1 as the global setting, 0 automatic, 1 Pro Controller, 2 GamePad
 };
 
 #if defined(CEMU_UWP)
@@ -585,6 +586,7 @@ struct CemuConfig
 		ConfigValue<sint32> default_layout{ 0 };
 		ConfigValue<bool> swap_screens{ false };
 		ConfigValue<bool> touch_cursor{ true };
+		ConfigValue<sint32> player_one_controller{ 0 }; // 0 automatic, 1 Pro Controller, 2 GamePad
 		ConfigValue<std::string> toggle_swap_binding{ "Gamepad:View+Y" };
 		ConfigValue<std::string> quick_menu_binding{ "Gamepad:Menu+View" };
 		std::unordered_map<uint64, UwpGameLayoutEntry> game_layouts;

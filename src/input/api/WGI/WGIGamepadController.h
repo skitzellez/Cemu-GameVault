@@ -48,6 +48,15 @@ public:
 		Always,
 	};
 
+	enum class TouchRole : uint8
+	{
+		Pointer, // a Wii Remote's pointer: on while the stick is pressed
+		GamePad, // hold the stick to aim on the GamePad screen, A or RT touches
+		Companion, // a Pro Controller beside the GamePad on the same pad: keeps the aiming buttons from the game
+		None, // no touch screen: the stick click belongs to the game
+	};
+	void set_touch_role(TouchRole role);
+
 	bool virtual_position_enabled() const;
 	void set_virtual_position_enabled(bool enabled);
 	float virtual_position_speed() const;
@@ -83,6 +92,7 @@ private:
 	void MarkDisconnectedLocked();
 	void DropRemovedGamepadLocked();
 	bool UpdateVirtualPosition(const winrt::Windows::Gaming::Input::GamepadReading& reading);
+	bool UsesTouchAimLocked() const;
 	void DeactivateVirtualPosition();
 	void AdoptStableIdentity(
 		const winrt::Windows::Gaming::Input::Gamepad& gamepad);
@@ -104,6 +114,12 @@ private:
 	std::chrono::steady_clock::time_point m_lastVirtualPositionUpdate{};
 	bool m_virtualPositionActive{};
 	bool m_virtualPositionEnabled{ true };
+	TouchRole m_touchRole{ TouchRole::Pointer };
+	bool m_aimHeld{}; // the stick is pressed
+	bool m_aiming{}; // and long enough to mean aiming
+	bool m_swallowTouchButtons{}; // A and RT stay with the touch until both are let go
+	std::chrono::steady_clock::time_point m_aimHeldSince{};
+	std::chrono::steady_clock::time_point m_stickTapUntil{}; // a short press reaches the game as a click until then
 	float m_virtualPositionSpeed{ 0.65f };
 	float m_virtualPositionDeadzone{ 0.18f };
 	VirtualPositionStick m_virtualPositionStick{ VirtualPositionStick::Right };

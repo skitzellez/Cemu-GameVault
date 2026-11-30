@@ -19,6 +19,13 @@
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/OS/libs/coreinit/coreinit_Thread.h"
 #include "Cafe/OS/libs/vpad/vpad.h"
+
+namespace padscore // padscore.cpp
+{
+	bool TitleEnabledProController();
+	void ResetTitleProController();
+}
+
 #include "Cafe/TitleList/SaveList.h"
 #include "Cafe/TitleList/TitleInfo.h"
 #include "Cafe/TitleList/TitleList.h"
@@ -354,6 +361,8 @@ GamepadAssignments ReadGamepadAssignments(const std::vector<std::string>& identi
 	result.claimed.assign(identities.size(), false);
 	for (size_t player = 0; player < InputManager::kMaxController; ++player)
 	{
+		if (player == InputManager::kCompanionPlayer && InputManager::instance().has_companion())
+			continue; // follows player 1's pad
 		const auto controller = InputManager::instance().get_controller(player);
 		if (!controller)
 			continue;
@@ -380,6 +389,133 @@ GamepadAssignments ReadGamepadAssignments(const std::vector<std::string>& identi
 		}
 	}
 	return result;
+}
+
+// Game Vault: an Xbox pad has no touch screen, so in a game that supports the Pro Controller player 1 holds one and the
+// GamePad lies on the table (no buttons, touch only). Set up by hand or by a game profile: left as it is.
+bool PlayerOneCanBePro()
+{
+	auto& input = InputManager::instance();
+	const auto vpad = input.get_vpad_controller(0);
+	if (!vpad || vpad->player_index() != 0 || vpad->get_controllers().size() != 1)
+		return false;
+	if (!std::dynamic_pointer_cast<WGIGamepadController>(vpad->get_controllers().front()))
+		return false;
+	for (size_t player = 0; player < InputManager::kMaxController; ++player)
+	{
+		if (input.is_gameprofile_set(player))
+			return false;
+	}
+	const auto fresh = ControllerFactory::CreateEmulatedController(0, EmulatedController::VPAD);
+	const auto pad = std::make_shared<WGIGamepadController>(0, WGIGamepadController::Binding::Position);
+	fresh->add_controller(pad);
+	fresh->set_default_mapping(pad);
+	return vpad->has_same_buttons(*fresh);
+}
+
+void SetPlayerOneMuted(bool muted)
+{
+	if (const auto vpad = InputManager::instance().get_vpad_controller(0))
+		vpad->set_muted(muted);
+}
+
+bool AddPlayerOnePro()
+{
+	auto& input = InputManager::instance();
+	const auto vpad = input.get_vpad_controller(0);
+	const auto device = std::dynamic_pointer_cast<WGIGamepadController>(vpad->get_controllers().front());
+	const auto pro = ControllerFactory::CreateEmulatedController(InputManager::kCompanionPlayer, EmulatedController::Pro);
+	const uint32 position = device->enumeration_index() < 16 ? device->enumeration_index() : 0;
+	const auto pad = std::make_shared<WGIGamepadController>(position, WGIGamepadController::Binding::Position);
+	if (const std::string session = device->session_gamepad_id(); !session.empty())
+		pad->use_gamepad_for_session(session);
+	pad->set_rumble(1.0f);
+	pro->add_controller(pad);
+	pro->set_default_mapping(pad);
+	pad->set_touch_role(WGIGamepadController::TouchRole::Companion);
+	if (!input.set_companion(pro))
+		return false;
+	vpad->set_muted(true);
+	return true;
+}
+
+void UpdatePlayerOneController()
+{
+	auto& input = InputManager::instance();
+	static bool s_wasRunning = false;
+	static sint32 s_lastMode = -1;
+	static bool s_lastUrcc = false;
+	if (!CafeSystem::IsTitleRunning())
+	{
+		if (s_wasRunning || input.has_companion())
+		{
+			input.clear_companion();
+			SetPlayerOneMuted(false);
+			padscore::ResetTitleProController();
+		}
+		s_wasRunning = s_lastUrcc = false;
+		s_lastMode = -1;
+		return;
+	}
+	s_wasRunning = true;
+	if (CemuUwp::Frontend::IsInputMapperOpen())
+	{
+		// the mapping screens must not see the extra controller
+		input.clear_companion();
+		SetPlayerOneMuted(false);
+		s_lastMode = -1;
+		return;
+	}
+
+	const sint32 mode = CemuHost::PlayerOneControllerMode();
+	const bool urcc = padscore::TitleEnabledProController();
+	if (mode != s_lastMode || urcc != s_lastUrcc)
+	{
+		s_lastMode = mode;
+		s_lastUrcc = urcc;
+		// Many games turn the Pro Controller on without taking it for player 1 (Captain Toad could not move): automatic
+		// also asks the game's own label, where 2 means it cannot be played without the GamePad. Not known: GamePad.
+		const uint32 padUse = CafeSystem::GetForegroundTitleGamePadUse();
+		const bool wanted = mode == 1 || (mode == 0 && urcc && padUse <= 1);
+		cemuLog_log(LogType::Force, "Game Vault: controller setting {}, game turned on Pro: {}, GamePad label {}", mode, urcc, (sint32)padUse);
+		if (wanted && !input.has_companion())
+		{
+			if (PlayerOneCanBePro() && AddPlayerOnePro())
+			{
+				cemuLog_log(LogType::Force, "Game Vault: player 1 is a Pro Controller (setting {}, game supports it: {})", mode, urcc);
+				CemuUwp::Frontend::PushNotification("Controller: Wii U Pro (View + X: GamePad)");
+			}
+			else
+				cemuLog_log(LogType::Force, "Game Vault: player 1 stays as it was set up (setting {}, game supports Pro: {})", mode, urcc);
+		}
+		else if (!wanted && input.has_companion())
+		{
+			input.clear_companion();
+			SetPlayerOneMuted(false);
+			cemuLog_log(LogType::Force, "Game Vault: player 1 is the GamePad (setting {})", mode);
+			CemuUwp::Frontend::PushNotification("Controller: GamePad (hold the right stick to aim, A to touch)");
+		}
+	}
+	if (!input.has_companion())
+		return;
+	// the same physical pad as the GamePad, also after it slept or was swapped
+	const auto vpad = input.get_vpad_controller(0);
+	const auto pro = input.get_controller(InputManager::kCompanionPlayer);
+	if (!vpad || !pro || vpad->get_controllers().empty() || pro->get_controllers().empty())
+	{
+		input.clear_companion();
+		SetPlayerOneMuted(false);
+		return;
+	}
+	vpad->set_muted(true);
+	const auto from = std::dynamic_pointer_cast<WGIGamepadController>(vpad->get_controllers().front());
+	const auto to = std::dynamic_pointer_cast<WGIGamepadController>(pro->get_controllers().front());
+	if (from && to)
+	{
+		const std::string session = from->session_gamepad_id();
+		if (!session.empty() && session != to->session_gamepad_id())
+			to->use_gamepad_for_session(session);
+	}
 }
 
 // unused pads refill dropped players first, then become new players
@@ -988,6 +1124,19 @@ bool HandleGraphicsFailure(std::string_view message)
 	return false;
 }
 
+sint32 PlayerOneControllerMode()
+{
+	const auto& display = GetConfig().uwp_display;
+	if (CafeSystem::IsTitleRunning())
+	{
+		const auto it = display.game_layouts.find(CafeSystem::GetForegroundTitleId());
+		if (it != display.game_layouts.end() && it->second.controller >= 0 && it->second.controller <= 2)
+			return it->second.controller;
+	}
+	const sint32 mode = display.player_one_controller.GetValue();
+	return mode >= 0 && mode <= 2 ? mode : 0;
+}
+
 void Trace(std::string_view message)
 {
 	TraceHostStage(message);
@@ -1057,6 +1206,7 @@ bool TickFrontend()
 		CafeSystem::IsTitleRunning() ? CafeSystem::GetForegroundTitleName() : std::string{});
 
 	AssignNewGamepads();
+	UpdatePlayerOneController();
 	if (CafeSystem::IsTitleRunning())
 		CemuUwp::Frontend::TickGameplayInput();
 

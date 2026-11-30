@@ -46,6 +46,7 @@ namespace CafeSystem
 	CafeConsoleRegion GetForegroundTitleRegion();
 	CafeConsoleRegion GetPlatformRegion();
 	std::string GetForegroundTitleName();
+	uint32 GetForegroundTitleGamePadUse(); // meta.xml drc_use: 1 used, 2 needed, 0xFFFFFFFF not known
 	std::string GetForegroundTitleArgStr();
 	uint32 GetForegroundTitleOlvAccesskey();
 	CosCapabilityBits GetForegroundTitleCosCapabilities(CosCapabilityGroup group);

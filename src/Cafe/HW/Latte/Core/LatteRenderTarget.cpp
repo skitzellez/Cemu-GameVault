@@ -28,6 +28,11 @@ uint32 prevScissorHeight = 0;
 bool hasValidFramebufferAttached = false;
 
 #if defined(CEMU_UWP)
+namespace CemuUwp
+{
+	bool TouchAimActive(); // WGIGamepadController.cpp
+}
+
 namespace
 {
 enum class UwpLatteScreenLayout : sint32
@@ -56,7 +61,7 @@ sint32 UwpLatteClampLayout(sint32 layout)
 	}
 }
 
-sint32 UwpLatteResolveLayout()
+sint32 UwpLatteResolveLayoutSetting()
 {
 	auto& display = GetConfig().uwp_display;
 	if (CafeSystem::IsTitleRunning())
@@ -67,6 +72,16 @@ sint32 UwpLatteResolveLayout()
 			return UwpLatteClampLayout(it->second.layout);
 	}
 	return UwpLatteClampLayout(display.default_layout.GetValue());
+}
+
+// a player aiming on the GamePad screen sees it, also when only the TV picture is on
+sint32 UwpLatteResolveLayout()
+{
+	const sint32 layout = UwpLatteResolveLayoutSetting();
+	if (layout == static_cast<sint32>(UwpLatteScreenLayout::TVOnly) && !GetConfig().uwp_display.swap_screens.GetValue() &&
+		CafeSystem::IsTitleRunning() && CemuUwp::TouchAimActive())
+		return static_cast<sint32>(UwpLatteScreenLayout::GamePadOnly);
+	return layout;
 }
 
 bool UwpLatteDualScreenLayoutActive()

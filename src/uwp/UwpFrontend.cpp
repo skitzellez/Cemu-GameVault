@@ -2323,6 +2323,14 @@ bool ProcessGlobalShortcutBindings(const ButtonSnapshot& buttons)
 		PushStatus(display.swap_screens.GetValue() ? Tr("Screens swapped") : Tr("Screens restored"));
 		consumed = true;
 	}
+	// Game Vault: this game's player 1 as Pro Controller or GamePad, kept for the game
+	if (CafeSystem::IsTitleRunning() && BindingPressed("Gamepad:View+X", buttons, s_previousButtons))
+	{
+		auto& entry = GetOrCreateUwpGameLayout(CafeSystem::GetForegroundTitleId());
+		entry.controller = InputManager::instance().has_companion() ? 2 : 1;
+		SaveConfig();
+		consumed = true;
+	}
 	if (CafeSystem::IsTitleRunning() && UwpQuickMenuBinding::Pressed(buttons.quickMenu, s_previousButtons.quickMenu))
 	{
 		SetQuickMenuOpen(!s_quickMenuOpen);
@@ -4545,6 +4553,19 @@ void DrawGraphicsSettings()
 	}
 	CheckboxConfig(Tr("Swap TV and GamePad screens"), config.uwp_display.swap_screens);
 	CheckboxConfig(Tr("Show the GamePad touch cursor"), config.uwp_display.touch_cursor);
+	enum class PlayerOneController : sint32 { Automatic, Pro, GamePad };
+	static constexpr std::array kPlayerOneControllers{
+		std::pair{ PlayerOneController::Automatic, "Automatic" },
+		std::pair{ PlayerOneController::Pro, "Wii U Pro Controller" },
+		std::pair{ PlayerOneController::GamePad, "Wii U GamePad" },
+	};
+	auto playerOne = static_cast<PlayerOneController>(std::clamp<sint32>(config.uwp_display.player_one_controller.GetValue(), 0, 2));
+	if (ComboEnum(Tr("Player 1 controller"), playerOne, kPlayerOneControllers))
+	{
+		config.uwp_display.player_one_controller = static_cast<sint32>(playerOne);
+		SaveConfig();
+	}
+	ImGui::TextDisabled("%s", Tr("View + X switches it in a game. GamePad: hold the right stick to aim, A or RT to touch."));
 	StringConfig("Swap screens binding", config.uwp_display.toggle_swap_binding);
 	ImGui::TextDisabled(Tr("Swap examples: Gamepad:View+Y, Keyboard:Escape, Pointer:RightClick"));
 	QuickMenuBindingConfig(config.uwp_display.quick_menu_binding);

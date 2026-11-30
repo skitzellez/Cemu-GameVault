@@ -89,6 +89,11 @@ bool g_d3d12_available = false;
 extern bool hasValidFramebufferAttached;
 
 
+namespace CemuUwp
+{
+	bool TouchAimActive(); // WGIGamepadController.cpp
+}
+
 namespace
 {
 // Increment when synthetic geometry-shader HLSL changes.
@@ -294,7 +299,7 @@ uint64 GetUwpTitleId()
 	return CafeSystem::IsTitleRunning() ? CafeSystem::GetForegroundTitleId() : 0;
 }
 
-sint32 ResolveUwpScreenLayout()
+sint32 ResolveUwpScreenLayoutSetting()
 {
 	auto& display = GetConfig().uwp_display;
 	const uint64 titleId = GetUwpTitleId();
@@ -305,6 +310,16 @@ sint32 ResolveUwpScreenLayout()
 			return ClampUwpScreenLayout(it->second.layout);
 	}
 	return ClampUwpScreenLayout(display.default_layout.GetValue());
+}
+
+// a player aiming on the GamePad screen sees it, also when only the TV picture is on
+sint32 ResolveUwpScreenLayout()
+{
+	const sint32 layout = ResolveUwpScreenLayoutSetting();
+	if (layout == static_cast<sint32>(UwpScreenLayout::TVOnly) && !GetConfig().uwp_display.swap_screens.GetValue() &&
+		CafeSystem::IsTitleRunning() && CemuUwp::TouchAimActive())
+		return static_cast<sint32>(UwpScreenLayout::GamePadOnly);
+	return layout;
 }
 
 UwpOutputRect FitUwpOutputRect(sint32 x, sint32 y, sint32 w, sint32 h)

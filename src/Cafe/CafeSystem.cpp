@@ -1091,6 +1091,14 @@ namespace CafeSystem
 		return applicationName;
 	}
 
+	uint32 GetForegroundTitleGamePadUse()
+	{
+		if (sLaunchModeIsStandalone)
+			return 0xFFFFFFFF;
+		const auto* meta = sGameInfo_ForegroundTitle.GetBase().GetMetaInfo();
+		return meta ? meta->m_drc_use : 0xFFFFFFFF;
+	}
+
 	uint32 GetForegroundTitleOlvAccesskey()
 	{
 		if (sLaunchModeIsStandalone)

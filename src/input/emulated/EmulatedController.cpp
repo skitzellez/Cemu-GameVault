@@ -675,9 +675,36 @@ void EmulatedController::add_controller(std::shared_ptr<ControllerBase> controll
 		wiimote->set_player_index(m_player_index);
 	}
     #endif
+#if defined(CEMU_UWP)
+	if (const auto gamepad = std::dynamic_pointer_cast<WGIGamepadController>(controller))
+	{
+		// only the GamePad has a touch screen; a Wii Remote keeps the pointer as it was
+		gamepad->set_touch_role(type() == Type::VPAD ? WGIGamepadController::TouchRole::GamePad :
+			type() == Type::Wiimote ? WGIGamepadController::TouchRole::Pointer : WGIGamepadController::TouchRole::None);
+	}
+#endif
 	std::scoped_lock lock(m_mutex);
 	m_controllers.emplace_back(std::move(controller));
 }
+
+#if defined(CEMU_UWP)
+bool EmulatedController::has_same_buttons(const EmulatedController& other) const
+{
+	if (this == &other)
+		return true;
+	std::shared_lock lock(m_mutex);
+	std::shared_lock otherLock(other.m_mutex);
+	if (m_mappings.size() != other.m_mappings.size())
+		return false;
+	for (const auto& [id, mapping] : m_mappings)
+	{
+		const auto it = other.m_mappings.find(id);
+		if (it == other.m_mappings.end() || it->second.button != mapping.button)
+			return false;
+	}
+	return true;
+}
+#endif
 
 void EmulatedController::remove_controller(const std::shared_ptr<ControllerBase>& controller)
 {

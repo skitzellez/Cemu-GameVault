@@ -28,6 +28,8 @@ namespace CemuHost
 	bool IsGraphicsDeviceLost();
 	bool HandleGraphicsFailure(std::string_view message);
 	void Trace(std::string_view message);
+	// player 1 in the running game: 0 automatic, 1 Pro Controller, 2 GamePad
+	sint32 PlayerOneControllerMode();
 	void ShutdownTitle();
 	void Shutdown();
 	// returns true when a frontend frame was presented
