@@ -73,6 +73,7 @@ static std::string s_launchFailure;   // CemuHost::LastLaunchFailure
 // Game Vault's report log (2026-11-14): a copy of log.txt in the shared games\logs folder as "Wii U (Cemu).log",
 // which Game Vault sends with its reports (only with the player's yes), plus one line a minute in the form Game
 // Vault's report tools read for every emulator: "Game Vault: frame rate <fps>, CPU <%>, memory <MB> MB".
+std::atomic_int g_gvLinkWiiUPad{ -1 };   // Game Vault's Options > Wii U Controller for this start (UwpWindowSystem.cpp)
 std::atomic_int g_gvLinkFsrPct{ 0 };   // fsrs=<percent> with it: Game Vault's FSR strength
 std::atomic_bool g_gvLinkFsr{ false };   // set by UwpWindowSystem.cpp from fsr=1 in Game Vault's start link
 
@@ -1133,6 +1134,8 @@ sint32 PlayerOneControllerMode()
 		if (it != display.game_layouts.end() && it->second.controller >= 0 && it->second.controller <= 2)
 			return it->second.controller;
 	}
+	if (const int fromGameVault = g_gvLinkWiiUPad; fromGameVault >= 0 && fromGameVault <= 2)
+		return fromGameVault;   // Game Vault's Options, for every game not switched with View + X
 	const sint32 mode = display.player_one_controller.GetValue();
 	return mode >= 0 && mode <= 2 ? mode : 0;
 }
