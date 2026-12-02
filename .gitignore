@@ -73,3 +73,6 @@ bin/graphicPacks/*
 /xbox-*
 /*.bin
 imgui.ini
+
+# Game Vault shader sharing upload key (never in git)
+src/uwp/gv_share_key.h

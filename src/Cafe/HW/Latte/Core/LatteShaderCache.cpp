@@ -39,6 +39,11 @@
 #include <audio/IAudioAPI.h>
 #include <util/bootSound/BootSoundReader.h>
 #include <thread>
+#if defined(CEMU_UWP) && defined(ENABLE_D3D12)
+#include "Cafe/HW/Latte/Core/GvShaderShare.h"
+#include "Cafe/HW/Latte/Core/LatteShaderCache.h"
+#define GV_SHADER_SHARE 1
+#endif
 
 #if BOOST_OS_WINDOWS
 #include <psapi.h>
@@ -76,6 +81,36 @@ FileCache* s_shaderCacheGeneric = nullptr;	// contains hardware and version inde
 #define SHADER_CACHE_TYPE_PIXEL					(2)
 
 bool LatteShaderCache_readSeparableShader(uint8* shaderInfoData, sint32 shaderInfoSize);
+
+#ifdef GV_SHADER_SHARE
+// Game Vault shader sharing: a second handle on the title's shader list, opened the way LatteShaderCache_Load opens it
+FileCache* LatteShaderCache_GvOpenGeneric(uint64 titleId)
+{
+	const fs::path path = ActiveSettings::GetCachePath("shaderCache/transferable/{:016x}_shaders.bin", titleId);
+	FileCache* cache = FileCache::Open(path, false, SHADER_CACHE_GENERIC_EXTRA_VERSION);
+	if (!cache)
+		cache = FileCache::Open(path, true, LatteShaderCache_getShaderCacheExtraVersion(titleId));
+	if (cache)
+		cache->UseCompression(false);
+	return cache;
+}
+
+// the open shader list (only between LatteShaderCache_Load and LatteShaderCache_Close)
+void LatteShaderCache_GvForEachShader(const std::function<void(uint64, uint64, const std::vector<uint8>&)>& fn)
+{
+	FileCache* cache = s_shaderCacheGeneric;
+	if (!cache)
+		return;
+	std::vector<uint8> data;
+	const sint32 count = cache->GetMaximumFileIndex();
+	for (sint32 i = 0; i < count; i++)
+	{
+		uint64 n1 = 0, n2 = 0;
+		if (cache->GetFileByIndex(i, &n1, &n2, data) && !data.empty() && data.size() <= 1024 * 1024)
+			fn(n1, n2, data);
+	}
+}
+#endif
 void LatteShaderCache_LoadPipelineCache(uint64 cacheTitleId);
 bool LatteShaderCache_updatePipelineLoadingProgress();
 void LatteShaderCache_ShowProgress(const std::function <bool(void)>& loadUpdateFunc, bool isPipelines);
@@ -381,6 +416,10 @@ void LatteShaderCache_Load()
 	std::error_code ec;
 	fs::create_directories(ActiveSettings::GetCachePath("shaderCache/transferable"), ec);
 	fs::create_directories(ActiveSettings::GetCachePath("shaderCache/precompiled"), ec);
+#ifdef GV_SHADER_SHARE
+	if (g_renderer->GetType() == RendererAPI::Direct3D12)
+		GvShaderShare_Fetch(cacheTitleId);
+#endif
 	// initialize renderer specific caches
 	switch(g_renderer->GetType())
 	{
@@ -522,6 +561,10 @@ void LatteShaderCache_Load()
 #if defined(ENABLE_VULKAN) || defined(ENABLE_D3D12) || defined(ENABLE_METAL)
 	if (g_renderer->GetType() == RendererAPI::Vulkan || g_renderer->GetType() == RendererAPI::Direct3D12 || g_renderer->GetType() == RendererAPI::Metal)
         LatteShaderCache_LoadPipelineCache(cacheTitleId);
+#endif
+#ifdef GV_SHADER_SHARE
+	if (g_renderer->GetType() == RendererAPI::Direct3D12)
+		GvShaderShare_StartSender(cacheTitleId);
 #endif
 
 
@@ -1012,6 +1055,9 @@ bool LatteShaderCache_readSeparableShader(uint8* shaderInfoData, sint32 shaderIn
 
 void LatteShaderCache_Close()
 {
+#ifdef GV_SHADER_SHARE
+	GvShaderShare_Stop(); // its sender reads the caches closed below
+#endif
     if(s_shaderCacheGeneric)
     {
         delete s_shaderCacheGeneric;

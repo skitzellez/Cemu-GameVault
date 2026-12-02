@@ -8,6 +8,7 @@ set(CEMU_UWP_SOURCES
 	UwpFrontend.h
 	UwpGraphicPackDownloader.cpp
 	UwpGraphicPackDownloader.h
+	UwpShaderShare.cpp
 	UwpCompanionService.cpp
 	UwpCompanionService.h
 	UwpMediaStreamer.cpp

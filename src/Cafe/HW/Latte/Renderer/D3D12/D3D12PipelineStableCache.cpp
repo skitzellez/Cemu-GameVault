@@ -52,6 +52,42 @@ static_assert(sizeof(RecipeUsageHeader) == 20 && sizeof(RecipeUsageRecord) == 16
 
 D3D12PipelineStableCache g_d3d12PipelineStableCacheInstance;
 
+uint64 D3D12PipelineStableCache::GvRecipeTag()
+{
+	return kRecipeFileTag;
+}
+
+uint32 D3D12PipelineStableCache::GvRecipeExtraVersion(uint64 cacheTitleId)
+{
+	return LatteShaderCache_getPipelineCacheExtraVersion(cacheTitleId) ^ kUwpPipelineCacheFormatVersion;
+}
+
+void D3D12PipelineStableCache::GvForEachRecipe(const std::function<void(uint64, const std::vector<uint8>&)>& fn)
+{
+	std::vector<std::pair<uint64, std::vector<uint8>>> batch;
+	for (sint32 index = 0;; )
+	{
+		{
+			// a few at a time, so the render thread is never kept waiting long
+			std::lock_guard cacheLock(m_cacheLock);
+			if (!m_cache || index >= m_cache->GetMaximumFileIndex())
+				break;
+			const sint32 end = std::min(index + 64, m_cache->GetMaximumFileIndex());
+			for (; index < end; ++index)
+			{
+				uint64 nameA = 0, nameB = 0;
+				std::vector<uint8> data;
+				if (m_cache->GetUncompressedFileByIndexBounded(index, &nameA, &nameB, data, 64 * 1024) &&
+					nameA == kRecipeFileTag && !data.empty())
+					batch.emplace_back(nameB, std::move(data));
+			}
+		}
+		for (auto& [key, data] : batch)
+			fn(key, data);
+		batch.clear();
+	}
+}
+
 D3D12PipelineStableCache& D3D12PipelineStableCache::GetInstance()
 {
 	return g_d3d12PipelineStableCacheInstance;

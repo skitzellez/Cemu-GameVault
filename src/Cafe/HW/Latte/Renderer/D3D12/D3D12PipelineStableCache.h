@@ -6,6 +6,7 @@
 #include <bit>
 #include <condition_variable>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <span>
 #include <thread>
@@ -57,6 +58,11 @@ public:
 	void SaveUsageIfDue();
 	void SaveUsage();
 	size_t GetCachedPipelineCount();
+
+	// Game Vault shader sharing: the recipe file's name tag and version, and the stored recipes (key, bytes)
+	static uint64 GvRecipeTag();
+	static uint32 GvRecipeExtraVersion(uint64 cacheTitleId);
+	void GvForEachRecipe(const std::function<void(uint64, const std::vector<uint8>&)>& fn);
 
 private:
 	struct RecipeUsage
