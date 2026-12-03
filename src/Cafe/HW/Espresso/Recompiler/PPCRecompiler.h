@@ -146,7 +146,7 @@ typedef struct
 	// MXCSR
 	uint32 _x64XMM_mxCsr_ftzOn;
 	uint32 _x64XMM_mxCsr_ftzOff;
-	// PEXT mask
+	// GPR masks
 	uint64 _x64_pextSingleMask;
 }PPCRecompilerInstanceData_t;
 
