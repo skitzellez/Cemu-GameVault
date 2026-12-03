@@ -32,6 +32,11 @@ The Xbox (UWP) port and its Direct3D 12 renderer are the work of **DanP142**
 (so another Cemu on the console stays as it is), the `gamevault-cemu:` link, and messages back to Game Vault when a
 game cannot start (for example a missing key).
 
+Two crash fixes from [Cemu's Community Graphic Packs](https://github.com/cemu-project/cemu_graphic_packs) (CC0)
+come with the app and are turned on, because an Xbox has no Wii U system Mii files: "Title Screen Crash Fix" for
+New Super Mario Bros. U / New Super Luigi U by Xalphenos, and Minecraft: Wii U Edition's "Mii Crash Fix". Thanks to
+everyone who makes those packs.
+
 Licence: Mozilla Public License 2.0, like Cemu (files in `dependencies` keep their own licences). The source of
 every release is this branch (`gamevault`).
 

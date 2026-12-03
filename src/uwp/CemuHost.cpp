@@ -900,9 +900,68 @@ void EnsureAudioInitialized()
 	});
 }
 
+// Game Vault: crash fixes from the Cemu community graphic packs (CC0, github.com/cemu-project/cemu_graphic_packs),
+// shipped in the package under resources/gvpacks. An Xbox has no Wii U system Mii files (FFL), and without them
+// New Super Mario Bros. U / New Super Luigi U and Minecraft: Wii U Edition crash a few seconds into the game.
+// Copied to graphicPacks/gamevault at each start (a few small files). Left out when the Mii files are there, and
+// when the player's own downloaded pack set (Cemu menu) already has the same pack turned on by default.
+static bool GvRulesDefaultOn(const fs::path& rules)
+{
+	std::ifstream in(rules);
+	std::string line;
+	while (std::getline(in, line))
+	{
+		std::string s;
+		for (char c : line)
+			if (c != ' ' && c != '\t' && c != '\r')
+				s += (char)std::tolower((unsigned char)c);
+		if (s == "default=1" || s == "default=true")
+			return true;
+	}
+	return false;
+}
+
+static void GvInstallBuiltinPacks()
+{
+	std::error_code ec;
+	const fs::path src = CemuUwp::StorageService::InstalledContentRoot() / "resources" / "gvpacks";
+	const fs::path dst = ActiveSettings::GetGraphicPacksPath() / "gamevault";
+	const fs::path downloaded = ActiveSettings::GetGraphicPacksPath() / "downloadedGraphicPacks";
+	if (!fs::is_directory(src, ec))
+	{
+		cemuLog_log(LogType::Force, "Game Vault: built-in crash fix packs not in this package");
+		return;
+	}
+	const bool haveMiiFiles = fs::exists(ActiveSettings::GetMlcPath("sys/title/0005001b/10056000/content/FFLResHigh.dat"), ec);
+	int ready = 0, setAside = 0;
+	for (fs::recursive_directory_iterator it(src, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+	{
+		if (!it->is_directory(ec) || !fs::exists(it->path() / "rules.txt", ec))
+			continue;
+		it.disable_recursion_pending();
+		const fs::path rel = it->path().lexically_relative(src);
+		const fs::path target = dst / rel;
+		const fs::path theirs = downloaded / rel / "rules.txt";
+		if (haveMiiFiles || (fs::exists(theirs, ec) && GvRulesDefaultOn(theirs)))
+		{
+			fs::remove_all(target, ec);
+			setAside++;
+			continue;
+		}
+		fs::create_directories(target, ec);
+		for (fs::directory_iterator f(it->path(), ec); !ec && f != fs::directory_iterator(); f.increment(ec))
+			if (f->is_regular_file(ec))
+				fs::copy_file(f->path(), target / f->path().filename(), fs::copy_options::overwrite_existing, ec);
+		ready++;
+	}
+	cemuLog_log(LogType::Force, "Game Vault: built-in crash fix packs ready {}, set aside {} (Wii U Mii files {})",
+				ready, setAside, haveMiiFiles ? "found" : "missing");
+}
+
 void EnsureGraphicPacksLoaded()
 {
 	std::call_once(s_graphicPacksLoadOnce, [] {
+		GvInstallBuiltinPacks();
 		TraceHostStage("graphic packs load begin");
 		GraphicPack2::LoadAll();
 		TraceHostStage("graphic packs load done");
