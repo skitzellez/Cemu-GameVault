@@ -348,9 +348,16 @@ void SenderLoop(uint64 titleId)
 }
 }
 
+// a real Wii U title (0005xxxx...): homebrew gets a made-up ID (FFFFFFFF7F94C0E0) the server refuses ("args"),
+// so its shaders were sent for nothing at every session (report 12-04)
+static bool SharedTitle(uint64 titleId)
+{
+	return (titleId >> 48) == 0x0005;
+}
+
 void GvShaderShare_Fetch(uint64 titleId)
 {
-	if (!Enabled() || titleId == 0)
+	if (!Enabled() || !SharedTitle(titleId))
 		return;
 	std::error_code ec;
 	const fs::path stamp = ActiveSettings::GetCachePath("shaderCache/transferable/{:016x}_gvshare.stamp", titleId);
@@ -411,7 +418,7 @@ void GvShaderShare_Fetch(uint64 titleId)
 void GvShaderShare_StartSender(uint64 titleId)
 {
 	GvShaderShare_Stop();
-	if (!Enabled() || titleId == 0)
+	if (!Enabled() || !SharedTitle(titleId))
 		return;
 	{
 		std::lock_guard l(s_sender.lock);
