@@ -8122,6 +8122,37 @@ void TickGameplayInput()
 	s_imguiOwnsNavigation = gameDialogOwnsInput;
 	ImGui_UwpSetGamepadNavigationEnabled(gameDialogOwnsInput);
 	ButtonSnapshot buttons = ReadButtons();
+	// Game Vault 12-07 (bizzle6791 10-28: one combo back to Game Vault in every emulator): Menu + LB + RB held for
+	// 2 seconds, without View, does what Quit Game does when Game Vault started the game. Test hook: gv_leave.txt in
+	// LocalState, deleted, does the same.
+	if (CemuUwp::WindowHost::HasLaunchOnExitUri())
+	{
+		using clock = std::chrono::steady_clock;
+		static clock::time_point s_gvLeaveSince{}, s_gvLeaveFilePoll{};
+		const auto now = clock::now();
+		bool leave = false;
+		if (!(buttons.menu && buttons.lb && buttons.rb && !buttons.view))
+			s_gvLeaveSince = {};
+		else if (s_gvLeaveSince == clock::time_point{})
+			s_gvLeaveSince = now;
+		else if (now - s_gvLeaveSince >= std::chrono::seconds(2))
+			leave = true;
+		if (now - s_gvLeaveFilePoll >= std::chrono::seconds(1))
+		{
+			s_gvLeaveFilePoll = now;
+			const std::wstring f = std::wstring(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\gv_leave.txt";
+			if (DeleteFileW(f.c_str()))
+				leave = true;
+		}
+		if (leave)
+		{
+			cemuLog_log(LogType::Force, "Game Vault: Menu + LB + RB held, back to Game Vault");
+			SetQuickMenuOpen(false);
+			CemuHost::Shutdown();
+			winrt::Windows::ApplicationModel::Core::CoreApplication::Exit();
+			return;
+		}
+	}
 	BeginRetainedInputFrame(buttons);
 	if (softwareKeyboardOwnsInput)
 	{
