@@ -1,5 +1,6 @@
 set(CEMU_UWP_SOURCES
 	CemuHost.cpp
+	GvModuleThrow.cpp
 	CemuHost.h
 	"${CMAKE_CURRENT_BINARY_DIR}/UwpBuildConfig.h"
 	UwpAudioBackend.cpp
@@ -162,6 +163,8 @@ add_executable(CemuUwp WIN32
 )
 
 target_precompile_headers(CemuUwp PRIVATE "${CMAKE_SOURCE_DIR}/src/Common/precompiled.h")
+# a C++ throw that names this module itself (it may run loaded by a launcher, not as the .exe)
+set_source_files_properties(GvModuleThrow.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 set_property(TARGET CemuUwp PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>$<$<BOOL:${ENABLE_UWP}>:DLL>")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/Package.appxmanifest" CEMU_UWP_MANIFEST)

@@ -12,6 +12,8 @@
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
+void GvUseCrashFilter(LONG(WINAPI* filter)(EXCEPTION_POINTERS*));  // src/uwp/UwpWindowSystem.cpp
+
 namespace
 {
 // the dump itself is written by the console's error reporting once the crash leaves the process,
@@ -145,6 +147,7 @@ void PureCallHandler()
 void ExceptionHandler_Init()
 {
 	SetUnhandledExceptionFilter(UnhandledExceptionFilterUwp);
+	GvUseCrashFilter(UnhandledExceptionFilterUwp);
 	// these end the process without passing through the exception filter
 	std::signal(SIGABRT, AbortSignalHandler);
 	_set_invalid_parameter_handler(InvalidParameterHandler);

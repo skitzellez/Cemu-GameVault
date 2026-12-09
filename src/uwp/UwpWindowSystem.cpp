@@ -54,6 +54,58 @@ extern std::atomic_int g_gvLinkFsrPct;   // fsrs=<percent>: its strength
 #include <new.h>
 #endif
 
+extern "C" IMAGE_DOS_HEADER __ImageBase;  // this module (also when it is not the .exe)
+
+// A launcher in the package may start Cemu from this module (CemuTopMain, beside wWinMain) and pass this table.
+struct CemuBaseApi
+{
+	uint32_t size, version;
+	void (*log)(const wchar_t* line);
+	const char* (*av_version_info)();
+	const wchar_t* local_folder;
+	uint8_t* top_base;
+	uint64_t top_size;
+	const wchar_t* top_version;
+	const wchar_t* top_from;
+	void (*mark_good)();
+	void (*set_crash_filter)(long (*filter)(void* exception_pointers));
+};
+static const CemuBaseApi* g_gvBase = nullptr;
+
+// how the last run ended (LocalState\run_state.txt): running, closed, suspended or crashed
+void GvRunState(const char* state)
+{
+	try
+	{
+		const std::wstring path = std::wstring(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\run_state.txt";
+		const HANDLE f = CreateFile2(path.c_str(), GENERIC_WRITE, 0, CREATE_ALWAYS, nullptr);
+		if (f != INVALID_HANDLE_VALUE)
+		{
+			DWORD written = 0;
+			WriteFile(f, state, static_cast<DWORD>(strlen(state)), &written, nullptr);
+			FlushFileBuffers(f);
+			CloseHandle(f);
+		}
+	}
+	catch (...)
+	{
+	}
+}
+
+static LONG(WINAPI* g_gvCrashFilter)(EXCEPTION_POINTERS*) = nullptr;
+
+// the crash filter Cemu installs (ExceptionHandler_uwp.cpp): Windows skips a filter in this module when the
+// launcher loaded it, so the launcher's own filter calls it
+void GvUseCrashFilter(LONG(WINAPI* filter)(EXCEPTION_POINTERS*))
+{
+	g_gvCrashFilter = filter;
+	if (g_gvBase && g_gvBase->version >= 2 && g_gvBase->set_crash_filter)
+		g_gvBase->set_crash_filter([](void* p) -> long {
+			GvRunState("crashed");
+			return g_gvCrashFilter ? g_gvCrashFilter(static_cast<EXCEPTION_POINTERS*>(p)) : EXCEPTION_CONTINUE_SEARCH;
+		});
+}
+
 namespace
 {
 WindowSystem::WindowInfo g_windowInfo{};
@@ -181,7 +233,7 @@ void InstallAllocationDiagnostics() noexcept
 		if (g_allocationDiagnosticFile == INVALID_HANDLE_VALUE)
 			return;
 
-		const auto imageBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+		const auto imageBase = reinterpret_cast<uintptr_t>(&__ImageBase);
 		g_allocationDiagnosticImageBase = imageBase;
 		if (imageBase != 0)
 		{
@@ -1071,6 +1123,7 @@ struct CemuUwpApp : winrt::implements<CemuUwpApp, winrt::Windows::ApplicationMod
 	void OnSuspending(const winrt::Windows::Foundation::IInspectable&, const winrt::Windows::ApplicationModel::SuspendingEventArgs&)
 	{
 		CEMU_UWP_BOOTSTRAP_TRACE("CemuUwpApp::OnSuspending");
+		GvRunState("suspended");
 		// a suspended app is often terminated without a clean title shutdown
 		D3D12PipelineStableCache::GetInstance().SaveUsage();
 		InputManager::instance().reset_uwp_expression_state();
@@ -1080,6 +1133,7 @@ struct CemuUwpApp : winrt::implements<CemuUwpApp, winrt::Windows::ApplicationMod
 	void OnResuming(const winrt::Windows::Foundation::IInspectable&, const winrt::Windows::Foundation::IInspectable&)
 	{
 		CEMU_UWP_BOOTSTRAP_TRACE("CemuUwpApp::OnResuming");
+		GvRunState("running");
 		UpdateWindowMetrics(m_window);
 		CemuUwp::WindowHost::SetActive(true);
 	}
@@ -1303,8 +1357,15 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 #if defined(CEMU_UWP_ALLOCATION_DIAGNOSTICS)
 		InstallAllocationDiagnostics();
 #endif
+		GvRunState("running");
+		if (g_gvBase && g_gvBase->version >= 2 && g_gvBase->mark_good)
+			std::thread([] {
+				std::this_thread::sleep_for(std::chrono::seconds(45));
+				g_gvBase->mark_good();
+			}).detach();
 		CEMU_UWP_BOOTSTRAP_TRACE("CemuUwp WindowSystem::Create begin");
 		WindowSystem::Create();
+		GvRunState("closed");
 		CEMU_UWP_BOOTSTRAP_TRACE("CemuUwp WindowSystem::Create done");
 		CEMU_UWP_BOOTSTRAP_TRACE("CemuUwp bootstrap exited");
 	}
@@ -1323,4 +1384,10 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 		WriteBootstrapLog("CemuUwp bootstrap unknown exception");
 	}
 	return 0;
+}
+
+extern "C" __declspec(dllexport) int CemuTopMain(const CemuBaseApi* api)
+{
+	g_gvBase = api;
+	return wWinMain(nullptr, nullptr, nullptr, 0);
 }

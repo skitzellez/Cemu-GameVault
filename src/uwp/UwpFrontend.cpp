@@ -91,6 +91,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+void GvRunState(const char* state);  // UwpWindowSystem.cpp: how the last run ended
+
 namespace
 {
 std::mutex s_frontendMutex;
@@ -2395,6 +2397,7 @@ void ActivateQuickMenuSelection()
 		if (CemuUwp::WindowHost::HasLaunchOnExitUri())
 		{
 			CemuHost::Shutdown();
+			GvRunState("closed");
 			winrt::Windows::ApplicationModel::Core::CoreApplication::Exit();
 		}
 		else
@@ -2406,6 +2409,7 @@ void ActivateQuickMenuSelection()
 	case 6:
 		SetQuickMenuOpen(false);
 		CemuHost::Shutdown();
+		GvRunState("closed");
 		winrt::Windows::ApplicationModel::Core::CoreApplication::Exit();
 		break;
 	default:
@@ -3955,6 +3959,7 @@ void ActivateRightRail()
 		break;
 	case 2:
 	default:
+		GvRunState("closed");
 		winrt::Windows::ApplicationModel::Core::CoreApplication::Exit();
 		break;
 	}
@@ -8149,6 +8154,7 @@ void TickGameplayInput()
 			cemuLog_log(LogType::Force, "Game Vault: Menu + LB + RB held, back to Game Vault");
 			SetQuickMenuOpen(false);
 			CemuHost::Shutdown();
+			GvRunState("closed");
 			winrt::Windows::ApplicationModel::Core::CoreApplication::Exit();
 			return;
 		}
