@@ -72,7 +72,10 @@ static LONG WINAPI _CemuUnhandledExceptionFilter(EXCEPTION_POINTERS* e)
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
+void GvUseCrashFilter(LONG(WINAPI* filter)(EXCEPTION_POINTERS*)); // gui/host/uwp/GvTop.cpp
+
 void ExceptionHandler_Init()
 {
 	SetUnhandledExceptionFilter(_CemuUnhandledExceptionFilter);
+	GvUseCrashFilter(_CemuUnhandledExceptionFilter); // Game Vault base: it calls this filter for a memory-loaded Cemu
 }

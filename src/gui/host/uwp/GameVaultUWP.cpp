@@ -7,6 +7,8 @@
 #include "gui/host/GameVault.h"
 #include "gui/host/uwp/UwpNetGame.h"
 #include "Cemu/Logging/CemuLogging.h"
+#include "gui/host/HostControllers.h"
+#include "config/ActiveSettings.h"
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -23,6 +25,8 @@
 #include <mutex>
 
 using namespace winrt;
+
+std::string GvTopVersion(); // GvTop.cpp: the version Game Vault's base started, "" without it
 
 namespace GameVault
 {
@@ -193,7 +197,8 @@ void StartReportLog()
 		const auto games = Windows::Storage::ApplicationData::Current().GetPublisherCacheFolder(L"games");
 		cemuLog_setMirrorFile(fs::path(std::wstring(games.Path())) / L"logs" / L"Wii U (Cemu).log");
 		const auto v = Windows::ApplicationModel::Package::Current().Id().Version();
-		cemuLog_log(LogType::Force, "Game Vault: Cemu for Game Vault {}.{}.{}.{}", v.Major, v.Minor, v.Build, v.Revision);
+		const std::string top = GvTopVersion();
+		cemuLog_log(LogType::Force, "Game Vault: Cemu for Game Vault {}.{}.{}.{}{}", v.Major, v.Minor, v.Build, v.Revision, top.empty() ? std::string() : ", running " + top);
 	}
 	catch (...)
 	{
@@ -205,9 +210,32 @@ void StartReportLog()
 
 void OnGameStart()
 {
-	std::scoped_lock lock(s_reportLock);
-	s_fpsSum = 0;
-	s_fpsCount = s_minutes = 0;
+	{
+		std::scoped_lock lock(s_reportLock);
+		s_fpsSum = 0;
+		s_fpsCount = s_minutes = 0;
+	}
+	// Game Vault's Options > Wii U Controller (wiiupad=): 1 Pro Controller, 2 GamePad, 0 automatic. This build keeps
+	// player 1 on the GamePad by default (a Pro Controller breaks BOTW's Magnesis), so only "Pro Controller" changes
+	// it, and a switch made here is undone when the option is GamePad/Automatic again. A marker file remembers it
+	const int choice = s_wiiuPad;
+	if (choice < 0)
+		return;
+	std::error_code ec;
+	const fs::path marker = ActiveSettings::GetConfigPath("controllerProfiles/.gvPlayer1Pro");
+	const HostControllers::PlayerInfo p1 = HostControllers::GetPlayer(0);
+	if (choice == 1 && p1.kind == HostControllers::Kind::GamePad)
+	{
+		HostControllers::SetPlayer(0, HostControllers::Kind::Pro, p1.pad);
+		std::ofstream(marker) << "player 1 was switched to a Pro Controller by Game Vault's option\n";
+		cemuLog_log(LogType::Force, "Game Vault: player 1 is a Pro Controller (Game Vault option)");
+	}
+	else if (choice != 1 && p1.kind == HostControllers::Kind::Pro && fs::exists(marker, ec))
+	{
+		HostControllers::SetPlayer(0, HostControllers::Kind::GamePad, p1.pad);
+		fs::remove(marker, ec);
+		cemuLog_log(LogType::Force, "Game Vault: player 1 is the GamePad again (Game Vault option {})", choice);
+	}
 }
 
 namespace

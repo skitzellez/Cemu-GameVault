@@ -308,20 +308,24 @@ namespace
 				m_aheadHits++;
 				return pick;
 			}
+			const auto tWait = std::chrono::steady_clock::now();
 			std::unique_lock net(m_netLock);
+			const auto t0 = std::chrono::steady_clock::now();
+			const auto waitMs = std::chrono::duration_cast<std::chrono::milliseconds>(t0 - tWait).count();
 			if (TakeReady(chunk, pick->data))
 			{
+				if (waitMs >= 100)
+					cemuLog_log(LogType::Force, "network: waited {} ms for the read ahead at {:x}", waitMs, at);
 				pick->chunk = int64_t(chunk);
 				pick->used = ++m_clock;
 				m_aheadHits++;
 				return pick;
 			}
 			pick->data.resize(len);
-			const auto t0 = std::chrono::steady_clock::now();
 			bool readOk = ReadNet(at, pick->data.data(), len);
 			const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-			if (ms >= 100)
-				cemuLog_log(LogType::Force, "network: slow read at {:x}: {} ms (read ahead used {} times)", at, ms, m_aheadHits);
+			if (ms + waitMs >= 100)
+				cemuLog_log(LogType::Force, "network: slow read at {:x}: {} ms + {} ms waiting (read ahead used {} times)", at, ms, waitMs, m_aheadHits);
 			if (!readOk)
 			{
 				// once more on a fresh connection: the PC slept, the Wi-Fi blinked

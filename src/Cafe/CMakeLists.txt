@@ -114,6 +114,7 @@ add_library(CemuCafe
   HW/Latte/Core/LatteOverlay.cpp
   HW/Latte/Core/LatteOverlay.h
   HW/Latte/Core/LattePerformanceMonitor.cpp
+  HW/Latte/Core/GvHitchWatch.cpp
   HW/Latte/Core/LattePerformanceMonitor.h
   HW/Latte/Core/LattePM4.h
   HW/Latte/Core/LatteQuery.cpp
@@ -681,6 +682,8 @@ endif()
 set_property(TARGET CemuCafe PROPERTY MSVC_RUNTIME_LIBRARY "${CEMU_MSVC_RUNTIME}")
 
 cemu_use_precompiled_header(CemuCafe)
+# Game Vault: built on its own (its debug info and the shared header's broke the link)
+set_source_files_properties(HW/Latte/Core/GvHitchWatch.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 if (ENABLE_LIBUSB)
   target_sources(CemuCafe PRIVATE

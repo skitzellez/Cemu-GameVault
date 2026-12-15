@@ -112,8 +112,11 @@ void LattePerformanceMonitor_titleStarted()
 	s_lastFrameMs = 0;
 }
 
+void GvHitchWatch_Frame(); // GvHitchWatch.cpp
+
 void LattePerformanceMonitor_frameEnd()
 {
+	GvHitchWatch_Frame();
 	// per-frame stats
 	performanceMonitor.gpuTime_shaderCreate.frameFinished();
 	performanceMonitor.gpuTime_frameTime.frameFinished();

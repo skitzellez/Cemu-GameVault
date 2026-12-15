@@ -1729,7 +1729,14 @@ D3D12PipelineInfo* D3D12PipelineCache::GetOrCreate(const LatteFetchShader* fetch
 		auto timeout = std::max(std::chrono::milliseconds(0), std::chrono::milliseconds(2000) - m_waitedInWindow);
 		const int waitMode = GetConfig().pipeline_wait.GetValue();
 		if (waitMode == 0 && !IsLikelyOneOffTarget(fbo))
-			timeout = std::chrono::milliseconds(0);
+		{
+			// Game Vault: a pipeline earlier sessions recorded comes from the driver cache in a few ms, a short wait
+			// draws it this frame instead of popping in (Captain Toad: the same 5 were skipped on every start)
+			if (!recordedBefore)
+				timeout = std::chrono::milliseconds(0);
+			else if (timeout > std::chrono::milliseconds(50))
+				timeout = std::chrono::milliseconds(50);
+		}
 		else if (waitMode == 2 || IsMustWaitTarget(fbo))
 			timeout = std::chrono::hours(1);
 		// draws counted by an occlusion query wait outside the budget too, a skipped one reads as hidden

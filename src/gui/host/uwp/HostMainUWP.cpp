@@ -37,6 +37,8 @@
 #include <winrt/Windows.Web.Http.h>
 #include <winrt/Windows.Web.Http.Headers.h>
 
+void GvRunState(const char* state); // GvTop.cpp: LocalState\run_state.txt for Game Vault
+
 using namespace winrt;
 using namespace winrt::Windows::ApplicationModel;
 using namespace winrt::Windows::ApplicationModel::Activation;
@@ -332,6 +334,7 @@ namespace
 			}
 			HostApp::Shutdown();
 			GameVault::ReturnToGameVault(); // started by Game Vault: back there (does nothing otherwise)
+			GvRunState("closed");
 			CoreApplication::Exit();
 		}
 
@@ -358,12 +361,14 @@ namespace
 			// the console may terminate a suspended app without further notice, keep the settings safe
 			auto deferral = args.SuspendingOperation().GetDeferral();
 			GetConfigHandle().Save();
+			GvRunState("suspended");
 			HostApp::OnSuspending(true);
 			deferral.Complete();
 		}
 
 		void OnResuming(const IInspectable&, const IInspectable&)
 		{
+			GvRunState("running");
 			HostApp::OnSuspending(false);
 		}
 	};

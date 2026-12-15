@@ -56,3 +56,11 @@ bin/graphicPacks/*
 .DS_Store
 build-uwp-local/
 build-uwp-local.log
+src/gui/host/uwp/gv_share_key.h
+bin/uwp/
+build-uwp/
+bin/AppxManifest.xml
+bin/Cemu.manifest
+bin/Cemu.pdb
+bin/CemuBin.build.appxrecipe
+bin/resources.pri

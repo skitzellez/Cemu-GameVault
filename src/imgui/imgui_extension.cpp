@@ -45,6 +45,9 @@ void ImRotateEnd(float rad, ImVec2 center)
 }
 
 uint8* extractCafeDefaultFont(sint32* size);
+#if defined(_WIN32)
+extern "C" IMAGE_DOS_HEADER __ImageBase; // this module, also when it is not the .exe
+#endif
 sint32 g_font_size = 0;
 uint8* g_font_data = nullptr;
 #if !BOOST_OS_WINDOWS
@@ -84,7 +87,7 @@ void ImGui_PrecacheFonts()
 
 #if BOOST_OS_WINDOWS
 #ifdef CEMU_UWP
-		const HMODULE hinstance = nullptr; // resources of the executable
+		const HMODULE hinstance = reinterpret_cast<HMODULE>(&__ImageBase); // Cemu's own module, also when Game Vault's base loaded it
 #else
 		const auto hinstance = GetModuleHandle(nullptr);
 #endif
