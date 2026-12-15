@@ -127,7 +127,7 @@ Thank you for playing. 💙
   also includes the newest fixes from official Cemu.
 
 Licence: Mozilla Public License 2.0, like Cemu (files in `dependencies` keep their own licences). The source of
-every release is this branch (`gamevault`); each release has its own `gv-<version>` tag.
+every release is this branch (`main`); each release has its own `gv-<version>` tag.
 
 Please report problems with Game Vault · Wii U on the [Game Vault Discord](https://discord.gg/RmhhWgguvw), not to
 PrismFox67 or the Cemu team.
