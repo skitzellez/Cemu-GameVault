@@ -16,6 +16,21 @@ namespace CafeSystem
 		virtual void CafePPCProcessExiting() {} // about to shut the title down on another thread
 	};
 
+	enum class TitleCompatibility
+	{
+		Default,
+		TekkenTagTournament2,
+		ArtAcademyHomeStudio,
+		NewSuperMarioBrosU,
+		NewSuperMarioBrosUAndNewSuperLuigiU,
+		NewSuperLuigiU,
+		FatalFrameMaidenOfBlackWater,
+		PacManAndTheGhostlyAdventures,
+		PacManAndTheGhostlyAdventures2,
+		AdventureTimeExploreTheDungeon,
+		DuckTalesRemastered,
+	};
+
 	enum class PREPARE_STATUS_CODE
 	{
 		SUCCESS,
@@ -37,6 +52,7 @@ namespace CafeSystem
 	void UnsetOverrideArgs();
 
 	TitleId GetForegroundTitleId();
+	TitleCompatibility GetForegroundTitleCompatibility();
 	uint16 GetForegroundTitleVersion();
 	uint32 GetForegroundTitleSDKVersion();
 	CafeConsoleRegion GetForegroundTitleRegion();

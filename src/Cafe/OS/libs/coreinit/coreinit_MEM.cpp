@@ -6,77 +6,48 @@
 #include "Cafe/OS/RPL/rpl.h"
 #include "Cafe/OS/libs/coreinit/coreinit_MEM_FrmHeap.h"
 #include "coreinit_DynLoad.h"
+#include "util/ChunkedHeap/ChunkedHeap.h"
 
 // the system area is a block of memory that exists only in the emulator. It is used to simplify dynamic memory allocation for system data
-// this partially overlaps with the system heap from coreinit_SysHeap.cpp -> Use SysHeap for everything
-MPTR sysAreaAllocatorOffset = 0;
+// it's deprecated -> Use SysHeap/CafeStaticVar for everything
 
-// #922 the CEMU_AREA stays mapped for the whole process, but titles can be stopped and started again in one run (Xbox
-// frontend). Per-title allocations grow upwards and go back to s_sysAreaTitleStart (end of the SysAllocators, which live
-// for the process) at each title start; allocations that are cached in process-lifetime statics (allocated once, reused by
-// later titles) come from the top downwards and are never released. Before, every launch leaked its share and about the
-// 4th launch in one run died with 'Ran out of system memory'
-static std::mutex s_sysAreaMutex;
-static MPTR s_sysAreaTitleStart = 0;
-static MPTR s_sysAreaPersistentTop = 0; // offset of the lowest persistent allocation, 0 = none yet
+static std::unique_ptr<VHeap> s_cosSysHeap;
+static std::mutex s_allocatorMtx;
 
-static uint32 _SysAreaLimit()
-{
-	return s_sysAreaPersistentTop != 0 ? s_sysAreaPersistentTop : mmuRange_CEMU_AREA.getSize();
-}
-
+// deprecated
 MPTR coreinit_allocFromSysArea(uint32 size, uint32 alignment)
 {
+	std::unique_lock _(s_allocatorMtx);
 	cemu_assert_debug(mmuRange_CEMU_AREA.isMapped());
-	// deprecated, use OSAllocFromSystem instead (for everything but SysAllocator which probably should use its own allocator?)
-	std::unique_lock lock(s_sysAreaMutex);
-	sysAreaAllocatorOffset = (sysAreaAllocatorOffset+alignment-1);
-	sysAreaAllocatorOffset -= (sysAreaAllocatorOffset%alignment);
-	uint32 newMemOffset =  mmuRange_CEMU_AREA.getBase() + sysAreaAllocatorOffset;
-	sysAreaAllocatorOffset += (size+3)&~3;
-	if( sysAreaAllocatorOffset >= _SysAreaLimit() )
-	{
+	if (!s_cosSysHeap)
+		s_cosSysHeap = std::make_unique<VHeap>(mmuRange_CEMU_AREA.getPtr(), mmuRange_CEMU_AREA.getSize());
+	MEMPTR<void> r = s_cosSysHeap->alloc(size, alignment);
+	if (!r)
 		cemuLog_log(LogType::Force, "Ran out of system memory");
-		cemu_assert(false); // out of bounds
-	}
-	return newMemOffset;
+	cemu_assert(r);
+	return r.GetMPTR();
 }
 
+// PrismFox67 #922 callers (allocations cached across titles): official Cemu's heap above gives memory back with
+// coreinit_freeToSysArea, so these are plain allocations that stay for the process. Title start/stop need nothing
 MPTR coreinit_allocFromSysAreaPersistent(uint32 size, uint32 alignment)
 {
-	cemu_assert_debug(mmuRange_CEMU_AREA.isMapped());
-	std::unique_lock lock(s_sysAreaMutex);
-	uint32 top = _SysAreaLimit();
-	uint32 offset = (top - ((size + 3) & ~3));
-	offset -= offset % alignment;
-	if (offset > top || offset <= sysAreaAllocatorOffset)
-	{
-		cemuLog_log(LogType::Force, "Ran out of system memory (persistent)");
-		cemu_assert(false);
-	}
-	s_sysAreaPersistentTop = offset;
-	return mmuRange_CEMU_AREA.getBase() + offset;
+	return coreinit_allocFromSysArea(size, alignment);
 }
 
 void coreinit_markSysAreaTitleStart()
 {
-	std::unique_lock lock(s_sysAreaMutex);
-	s_sysAreaTitleStart = sysAreaAllocatorOffset;
 }
 
 void coreinit_resetSysAreaForTitle()
 {
-	std::unique_lock lock(s_sysAreaMutex);
-	if (sysAreaAllocatorOffset != s_sysAreaTitleStart)
-		cemuLog_log(LogType::Force, "System area: {} KB of the previous title released (process part {} KB, persistent {} KB)",
-			(sysAreaAllocatorOffset - s_sysAreaTitleStart) / 1024, s_sysAreaTitleStart / 1024,
-			s_sysAreaPersistentTop ? (mmuRange_CEMU_AREA.getSize() - s_sysAreaPersistentTop) / 1024 : 0);
-	sysAreaAllocatorOffset = s_sysAreaTitleStart;
 }
 
 void coreinit_freeToSysArea(MPTR mem)
 {
-	// todo
+	cemu_assert(mem != MPTR_NULL);
+	std::unique_lock _(s_allocatorMtx);
+	s_cosSysHeap->free(MEMPTR<void>(mem).GetPtr());
 }
 
 namespace coreinit
@@ -94,7 +65,7 @@ namespace coreinit
 	MEMList g_list3;
 
 	std::array<uint32, 3> gHeapFillValues{ 0xC3C3C3C3, 0xF3F3F3F3, 0xD3D3D3D3 };
-	SysAllocator<OSSpinLock> gHeapGlobalLock;
+	CafeStaticVar<OSSpinLock> gHeapGlobalLock{coreinit::g_coreinitStaticData};
 	MEMHeapBase* gDefaultHeap;
 
 	bool MEMHeapTable_Add(MEMHeapBase* heap)
@@ -606,7 +577,7 @@ namespace coreinit
 		hCPU->instructionPointer = gCoreinitData->MEMFreeToDefaultHeap.GetMPTR();
 	}
 
-	SysAllocator<MEMAllocatorFunc> gDefaultHeapAllocator;
+	CafeStaticVar<MEMAllocatorFunc> gDefaultHeapAllocator{coreinit::g_coreinitStaticData};
 
 	void coreinitExport_MEMInitAllocatorForDefaultHeap(PPCInterpreter_t* hCPU)
 	{
@@ -665,6 +636,7 @@ namespace coreinit
             it = nullptr;
 
         g_heapTableCount = 0;
+        gHeapFillValues = { 0xC3C3C3C3, 0xF3F3F3F3, 0xD3D3D3D3 };
         g_slockInitialized = false;
         g_listsInitialized = false;
         gDefaultHeap = nullptr;

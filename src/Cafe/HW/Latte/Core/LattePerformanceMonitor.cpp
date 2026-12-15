@@ -38,9 +38,13 @@ namespace
 				continue;
 			logs++;
 			std::string running;
-			for (sint32 i = 0; i < activeThreadCount; i++)
+			// official Cemu keeps the active threads in a locked list now: don't wait for it here (a frozen game may hold it)
+			std::span<OSThread_t*> threadList;
+			const bool listLocked = coreinit::OSTryLockActiveThreadList(threadList);
+			if (!listLocked)
+				running = " (thread list busy)";
+			for (OSThread_t* thread : threadList)
 			{
-				OSThread_t* thread = (OSThread_t*)memory_getPointerFromVirtualOffset(activeThread[i]);
 				if (thread->state != OSThread_t::THREAD_STATE::STATE_RUNNING)
 					continue;
 				running += fmt::format(" {:08x}/{:08x}", thread->context.srr0, _swapEndianU32(thread->context.lr)); // #789: srr0 is stored host-endian, lr big-endian
@@ -50,10 +54,9 @@ namespace
 			// what it waits on, at the first such line and at ~10 s, so a tester log names the stuck wait
 			if (running.empty() && (logs == 1 || stalled / 1000 == 10))
 			{
-				for (sint32 i = 0; i < activeThreadCount; i++)
+				for (OSThread_t* t : threadList)
 				{
-					MPTR addr = activeThread[i];
-					OSThread_t* t = (OSThread_t*)memory_getPointerFromVirtualOffset(addr);
+					const MPTR addr = memory_getVirtualOffsetFromPointer(t);
 					const char* name = t->threadName ? t->threadName.GetPtr() : "";
 					std::string mutexInfo;
 					if (t->waitingForMutex)
@@ -66,6 +69,8 @@ namespace
 						t->currentWaitQueue.GetMPTR(), mutexInfo, t->waitAlarm.GetMPTR(), t->context.srr0, _swapEndianU32(t->context.lr), (uint64)t->wakeUpCount);
 				}
 			}
+			if (listLocked)
+				coreinit::OSUnlockActiveThreadList();
 		}
 	}
 

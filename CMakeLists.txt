@@ -227,7 +227,7 @@ else()
 endif()
 find_package(libzip REQUIRED)
 find_package(glslang REQUIRED)
-find_package(ZLIB REQUIRED)
+find_package(ZLIB MODULE REQUIRED)
 find_package(zstd MODULE REQUIRED) # MODULE so that zstd::zstd is available
 find_package(OpenSSL COMPONENTS Crypto SSL REQUIRED)
 find_package(glm REQUIRED)
@@ -263,7 +263,7 @@ if (UNIX AND NOT APPLE)
 
 	if(ENABLE_BLUEZ)
 		find_package(bluez REQUIRED)
-		set(SUPPORTS_WIIMOTE ON)
+		set(HAS_WIIMOTE ON)
 		add_compile_definitions(HAS_BLUEZ)
 	endif()
 
@@ -314,8 +314,12 @@ if (ENABLE_DISCORD_RPC)
 endif()
 
 if (ENABLE_HIDAPI)
-	set(SUPPORTS_WIIMOTE ON)
+	set(HAS_WIIMOTE ON)
 	add_compile_definitions(HAS_HIDAPI)
+endif ()
+
+if (HAS_WIIMOTE)
+	add_compile_definitions(HAS_WIIMOTE=1)
 endif ()
 
 if(UNIX AND NOT APPLE)

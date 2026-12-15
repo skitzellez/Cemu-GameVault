@@ -38,9 +38,10 @@ namespace
 			loggedFor = last;
 			logs++;
 			std::string running;
-			for (sint32 i = 0; i < activeThreadCount; i++)
+			std::span<OSThread_t*> threadList;
+			const bool listLocked = coreinit::OSTryLockActiveThreadList(threadList);
+			for (OSThread_t* thread : threadList)
 			{
-				OSThread_t* thread = (OSThread_t*)memory_getPointerFromVirtualOffset(activeThread[i]);
 				if (thread->state != OSThread_t::THREAD_STATE::STATE_RUNNING)
 					continue;
 				const char* name = thread->threadName ? thread->threadName.GetPtr() : "";
@@ -48,8 +49,10 @@ namespace
 				running += name;
 				running += fmt::format(":{:08x}/{:08x}", thread->context.srr0, _swapEndianU32(thread->context.lr));
 			}
+			if (listLocked)
+				coreinit::OSUnlockActiveThreadList();
 			if (running.empty())
-				running = " none";
+				running = listLocked ? " none" : " (thread list busy)";
 			cemuLog_log(LogType::Force, "Hitch watch: no frame for {} ms, GPU thread in '{}', running game threads:{}", stalled, g_gpuThreadPhase.load(), running);
 		}
 	}
