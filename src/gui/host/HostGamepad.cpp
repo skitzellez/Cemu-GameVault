@@ -1,3 +1,4 @@
+#include "gui/host/GameVault.h"
 #include "gui/host/HostGamepad.h"
 
 #include <imgui.h>
@@ -43,7 +44,11 @@ HostGamepad::State HostGamepad::PollPad(int index)
 	State result;
 	{
 		XINPUT_STATE xs{};
+#ifdef CEMU_UWP
+		if (index < 0 || index >= kMaxPads || GameVault::TestXInputGetState((DWORD)index, &xs) != ERROR_SUCCESS)
+#else
 		if (index < 0 || index >= kMaxPads || XInputGetState((DWORD)index, &xs) != ERROR_SUCCESS)
+#endif
 		{
 #if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
 			// CEMU_HOST_TEST_PAD=1 (PC tests without a controller): the number pad is pad 1. 8/2/4/6 D-pad, 5 A, 0 B, 7 X,

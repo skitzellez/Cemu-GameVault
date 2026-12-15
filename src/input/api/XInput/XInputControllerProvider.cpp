@@ -2,13 +2,16 @@
 
 #include "input/api/XInput/XInputControllerProvider.h"
 #include "input/api/XInput/XInputController.h"
+#ifdef CEMU_UWP
+namespace GameVault { unsigned long TestXInputGetState(unsigned long index, void* xinputState); }
+#endif
 
 XInputControllerProvider::XInputControllerProvider()
 {
 #ifdef CEMU_UWP
 	// UWP apps link xinputuap directly, they can't load system DLLs at runtime
 	m_XInputGetCapabilities = &XInputGetCapabilities;
-	m_XInputGetState = &XInputGetState;
+	m_XInputGetState = [](DWORD i, XINPUT_STATE* s) -> DWORD { return GameVault::TestXInputGetState(i, s); }; // Cemu for Game Vault test presses
 	m_XInputSetState = &XInputSetState;
 	m_XInputGetBatteryInformation = &XInputGetBatteryInformation;
 	return;

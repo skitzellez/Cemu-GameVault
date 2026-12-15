@@ -34,6 +34,12 @@ namespace GameVault
 	// a game starts: the minute counter starts over
 	void OnGameStart();
 
+	// test hook (LocalState\press_now, read once a second): controller 1 presses for automated console tests. One line
+	// per step: "<buttons> <ms>", buttons joined by + from A B X Y LB RB LT RT MENU VIEW UP DOWN LEFT RIGHT LS RS, sticks as
+	// LX=<-1..1> LY= RX= RY=, "wait <ms>" for nothing. The file is deleted once read
+	// XInputGetState for controller index, with the test presses added (also when no controller is connected)
+	unsigned long TestXInputGetState(unsigned long index, void* xinputState);
+
 	// opens Game Vault again (launchOnExit, with ?from=cemu-<reason> after a failed start). Once per run
 	void ReturnToGameVault();
 }

@@ -14,6 +14,10 @@
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.System.h>
 
+#include <Xinput.h>
+#include <fstream>
+#include <sstream>
+#include <vector>
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -204,6 +208,117 @@ void OnGameStart()
 	std::scoped_lock lock(s_reportLock);
 	s_fpsSum = 0;
 	s_fpsCount = s_minutes = 0;
+}
+
+namespace
+{
+	struct PressStep { WORD buttons = 0; BYTE lt = 0, rt = 0; SHORT lx = 0, ly = 0, rx = 0, ry = 0; int ms = 0; };
+	std::mutex s_pressLock;
+	std::vector<PressStep> s_pressSteps;
+	size_t s_pressIndex = 0;
+	std::chrono::steady_clock::time_point s_pressStepEnd{}, s_pressNextCheck{};
+
+	void LoadPresses()
+	{
+		const auto now = std::chrono::steady_clock::now();
+		if (now < s_pressNextCheck)
+			return;
+		s_pressNextCheck = now + std::chrono::seconds(1);
+		std::wstring path;
+		try { path = std::wstring(Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\press_now"; }
+		catch (...) { return; }
+		std::ifstream f(fs::path(path));
+		if (!f)
+			return;
+		std::vector<PressStep> steps;
+		for (std::string line; std::getline(f, line);)
+		{
+			std::istringstream words(line);
+			std::vector<std::string> w;
+			for (std::string x; words >> x;)
+				w.push_back(x);
+			if (w.size() < 2)
+				continue;
+			PressStep step;
+			step.ms = std::atoi(w.back().c_str());
+			for (size_t k = 0; k + 1 < w.size(); k++)
+			{
+				std::string tok = w[k];
+				size_t p = 0;
+				while (p <= tok.size())
+				{
+					size_t e = tok.find('+', p);
+					std::string b = tok.substr(p, e == std::string::npos ? std::string::npos : e - p);
+					std::transform(b.begin(), b.end(), b.begin(), ::toupper);
+					auto stick = [&](const char* n) { return b.rfind(n, 0) == 0 ? (SHORT)std::clamp(std::atof(b.c_str() + strlen(n)) * 32767.0, -32767.0, 32767.0) : (SHORT)0; };
+					if (b == "A") step.buttons |= XINPUT_GAMEPAD_A;
+					else if (b == "B") step.buttons |= XINPUT_GAMEPAD_B;
+					else if (b == "X") step.buttons |= XINPUT_GAMEPAD_X;
+					else if (b == "Y") step.buttons |= XINPUT_GAMEPAD_Y;
+					else if (b == "LB") step.buttons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
+					else if (b == "RB") step.buttons |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
+					else if (b == "MENU") step.buttons |= XINPUT_GAMEPAD_START;
+					else if (b == "VIEW") step.buttons |= XINPUT_GAMEPAD_BACK;
+					else if (b == "UP") step.buttons |= XINPUT_GAMEPAD_DPAD_UP;
+					else if (b == "DOWN") step.buttons |= XINPUT_GAMEPAD_DPAD_DOWN;
+					else if (b == "LEFT") step.buttons |= XINPUT_GAMEPAD_DPAD_LEFT;
+					else if (b == "RIGHT") step.buttons |= XINPUT_GAMEPAD_DPAD_RIGHT;
+					else if (b == "LS") step.buttons |= XINPUT_GAMEPAD_LEFT_THUMB;
+					else if (b == "RS") step.buttons |= XINPUT_GAMEPAD_RIGHT_THUMB;
+					else if (b == "LT") step.lt = 255;
+					else if (b == "RT") step.rt = 255;
+					else if (b.rfind("LX=", 0) == 0) step.lx = stick("LX=");
+					else if (b.rfind("LY=", 0) == 0) step.ly = stick("LY=");
+					else if (b.rfind("RX=", 0) == 0) step.rx = stick("RX=");
+					else if (b.rfind("RY=", 0) == 0) step.ry = stick("RY=");
+					if (e == std::string::npos)
+						break;
+					p = e + 1;
+				}
+			}
+			steps.push_back(step);
+		}
+		f.close();
+		std::error_code ec;
+		fs::remove(fs::path(path), ec);
+		s_pressSteps = std::move(steps);
+		s_pressIndex = 0;
+		s_pressStepEnd = now + std::chrono::milliseconds(s_pressSteps.empty() ? 0 : s_pressSteps[0].ms);
+		cemuLog_log(LogType::Force, "Game Vault test: {} press steps", s_pressSteps.size());
+	}
+}
+
+unsigned long TestXInputGetState(unsigned long index, void* xinputState)
+{
+	XINPUT_STATE* state = static_cast<XINPUT_STATE*>(xinputState);
+	DWORD r = XInputGetState(index, state);
+	if (index != 0)
+		return r;
+	std::scoped_lock lock(s_pressLock);
+	LoadPresses();
+	if (s_pressIndex >= s_pressSteps.size())
+		return r;
+	const auto now = std::chrono::steady_clock::now();
+	while (s_pressIndex < s_pressSteps.size() && now >= s_pressStepEnd)
+	{
+		if (++s_pressIndex < s_pressSteps.size())
+			s_pressStepEnd = now + std::chrono::milliseconds(s_pressSteps[s_pressIndex].ms);
+	}
+	if (s_pressIndex >= s_pressSteps.size())
+		return r;
+	if (r != ERROR_SUCCESS)
+	{
+		*state = {};
+		r = ERROR_SUCCESS;
+	}
+	const PressStep& st = s_pressSteps[s_pressIndex];
+	state->dwPacketNumber += 1 + (DWORD)s_pressIndex;
+	state->Gamepad.wButtons |= st.buttons;
+	state->Gamepad.bLeftTrigger = std::max(state->Gamepad.bLeftTrigger, st.lt);
+	state->Gamepad.bRightTrigger = std::max(state->Gamepad.bRightTrigger, st.rt);
+	if (st.lx || st.ly) { state->Gamepad.sThumbLX = st.lx; state->Gamepad.sThumbLY = st.ly; }
+	if (st.rx || st.ry) { state->Gamepad.sThumbRX = st.rx; state->Gamepad.sThumbRY = st.ry; }
+	return r;
 }
 
 void ReturnToGameVault()
