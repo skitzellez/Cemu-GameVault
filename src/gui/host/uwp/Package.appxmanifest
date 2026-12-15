@@ -10,7 +10,7 @@
   <Identity
     Name="GamerDad.CemuForGameVault"
     Publisher="CN=GamerDad"
-    Version="0.2.7.144" />
+    Version="0.2.7.147" />
 
   <mp:PhoneIdentity PhoneProductId="2387940d-94ad-404e-b5e7-19d05f8242e7" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
