@@ -5,6 +5,7 @@
 #include "Cafe/CafeSystem.h"
 #include "Cafe/HW/Latte/Core/LatteOverlay.h"
 #include "WindowSystem.h"
+#include "Cemu/Logging/CemuLogging.h"
 #include "Cafe/HW/Latte/Core/LatteTexture.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #ifdef ENABLE_D3D12
@@ -252,6 +253,8 @@ void LattePerformanceMonitor_frameEnd()
 		else
 		{
 			LatteOverlay_updateStats(fps, drawCallCounter / elapsedFrames, fastDrawCallCounter / elapsedFrames);
+			if (g_gvFrameRateHook)
+				g_gvFrameRateHook(fps);
 			WindowSystem::UpdateWindowTitles(false, false, fps);
 			if (s_cacheLogCountdown-- == 0)
 			{

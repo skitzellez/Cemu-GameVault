@@ -62,13 +62,14 @@ namespace HostStats
 
 	bool IsAvailable()
 	{
-		return !_Endpoint().empty();
+		// Cemu for Game Vault: no play stats are sent (Game Vault has its own, opt-in reports)
+		return false;
 	}
 
 	// stats_consent: "" (default) or "yes" = on, "no" = turned off (in Settings or by an earlier test build's prompt)
 	bool _IsOff()
 	{
-		return GetConfig().stats_consent.GetValue() == "no";
+		return true; // Cemu for Game Vault: always off, see IsAvailable
 	}
 
 	bool NeedsNotice()

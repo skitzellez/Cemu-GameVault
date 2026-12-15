@@ -1063,7 +1063,7 @@ void LatteRenderTarget_copyToBackbuffer(LatteTextureView* textureView, bool isPa
 		shader = renderUpsideDown ? RendererOutputShader::s_fxaa_shader_ud : RendererOutputShader::s_fxaa_shader;
 		filter = LatteTextureView::MagFilter::kLinear;
 	}
-	if (shader == nullptr && GetConfig().output_sharpening == 1 && RendererOutputShader::s_cas_shader)
+	if (shader == nullptr && (GetConfig().output_sharpening == 1 || RendererOutputShader::s_gvSharpenPct >= 0) && RendererOutputShader::s_cas_shader)
 	{
 		shader = renderUpsideDown ? RendererOutputShader::s_cas_shader_ud : RendererOutputShader::s_cas_shader;
 		filter = LatteTextureView::MagFilter::kLinear;

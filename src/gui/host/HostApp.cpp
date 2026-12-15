@@ -1,3 +1,5 @@
+#include "gui/host/GameVault.h"
+#include "Cafe/HW/Latte/Renderer/RendererOuputShader.h"
 #include "gui/host/HostApp.h"
 #include "gui/host/HostPlatform.h"
 #include "gui/host/HostUI.h"
@@ -348,6 +350,27 @@ namespace
 				std::error_code fileEc;
 				return !fs::exists(ActiveSettings::GetMlcPath("sys/title/0005001b/10056000/content/FFLResMiddle.dat"), fileEc);
 			}, "the Mii files (system title 0005001b-10056000) are missing, without it the game crashes at boot" },
+			// Cemu for Game Vault: the same fixes come with the app (bundledGraphicPacks, CC0 community packs), so they
+			// work without downloading the community packs. Left off when a downloaded fix for the game is already on
+			{ "GameVault_Minecraft_CrashFix", []() {
+				std::error_code fileEc;
+				return !fs::exists(ActiveSettings::GetMlcPath("sys/title/0005001b/10056000/content/FFLResMiddle.dat"), fileEc);
+			}, "the Mii files are missing, without it the game crashes a few seconds in" },
+			{ "GameVault_NSMBU_CrashFix", []() {
+				std::error_code fileEc;
+				return !fs::exists(ActiveSettings::GetMlcPath("sys/title/0005001b/10056000/content/FFLResMiddle.dat"), fileEc);
+			}, "the Mii files are missing, without it New Super Mario Bros. U / Luigi U crash at the title screen" },
+		};
+		// a downloaded crash fix that is on already for this game: the built-in one stays off
+		auto downloadedFixOn = [titleId]() {
+			for (const auto& other : GraphicPack2::GetGraphicPacks())
+			{
+				const std::string name = _pathToUtf8(other->GetRulesPath().parent_path().filename());
+				if (other->IsEnabled() && other->ContainsTitleId(titleId) && name.rfind("GameVault_", 0) != 0 &&
+					(name == "CrashFix" || name == "MinecraftWiiUEdition_CrashFix"))
+					return true;
+			}
+			return false;
 		};
 		const fs::path markerPath = ActiveSettings::GetUserDataPath("auto_enabled_packs.txt");
 		std::vector<std::string> done;
@@ -370,7 +393,7 @@ namespace
 			{
 				if (gp->GetRulesPath().parent_path().filename() != autoPack.folder || !gp->ContainsTitleId(titleId))
 					continue;
-				if (!gp->IsEnabled() && autoPack.needed())
+				if (!gp->IsEnabled() && autoPack.needed() && !(std::string_view(autoPack.folder).rfind("GameVault_", 0) == 0 && downloadedFixOn()))
 				{
 					gp->SetEnabled(true);
 					changed = true;
@@ -393,6 +416,15 @@ namespace
 		if (!_PrepareTitle(path, error))
 		{
 			HostUI::PushMessage("Can't start the game", error);
+#ifdef CEMU_UWP
+			if (GameVault::Started())
+			{
+				// Game Vault started it: back there at once with the reason, which Game Vault shows
+				cemuLog_log(LogType::Force, "Game Vault: the game didn't start: {}", error);
+				GameVault::SetReturnReason(error.find("decrypt") != std::string::npos ? "nokey" : "failed");
+				s_state = State::Quitting;
+			}
+#endif
 			return;
 		}
 		{
@@ -409,6 +441,16 @@ namespace
 				hasDlc ? fmt::format("v{}", dlcVersion) : std::string("none"));
 		}
 
+#ifdef CEMU_UWP
+		GameVault::OnGameStart();
+		if (GameVault::LinkFsr())
+		{
+			// Game Vault's "Sharper picture": this renderer's sharpening (AMD CAS) for this run, not saved
+			const int pct = GameVault::LinkFsrPercent() > 0 ? std::clamp(GameVault::LinkFsrPercent(), 0, 100) : 50;
+			RendererOutputShader::s_gvSharpenPct = pct;
+			cemuLog_log(LogType::Force, "Game Vault: Sharper picture on ({}%)", pct);
+		}
+#endif
 		_StartVirtualConsoleLogging();
 		{
 			// #829: Sonic Lost World (USA 10128F00, 1012B100, 10135700, the title IDs of its graphic packs) is stable on Xbox
@@ -1408,6 +1450,10 @@ namespace
 		s_launcherIgnoresPad = true;
 		s_state = State::Launcher;
 		HostUI::RequestGameListRefresh();
+#ifdef CEMU_UWP
+		if (GameVault::Started())
+			s_state = State::Quitting; // Game Vault started the game: leaving it goes back to Game Vault
+#endif
 	}
 
 	// test rig (#433): <user>/rig_screenshot.txt holding a name saves the next TV frame as <user>/rig/<name>.bmp and is
@@ -1478,6 +1524,41 @@ namespace
 		}
 		HostControllers::UpdateJoin();
 
+#ifdef CEMU_UWP
+		// Game Vault 12-07 (one combo back to Game Vault in every emulator): Menu + LB + RB held for 2 seconds, without
+		// View, does what "Back to Game Vault" does when Game Vault started the game. Test hook: gv_leave.txt in LocalState
+		if (GameVault::Started())
+		{
+			static std::chrono::steady_clock::time_point s_leaveStart{};
+			constexpr uint32 kLeave = HostGamepad::kStart | HostGamepad::kLB | HostGamepad::kRB;
+			static std::chrono::steady_clock::time_point s_leaveFileCheck{};
+			bool testLeave = false;
+			if (std::chrono::steady_clock::now() >= s_leaveFileCheck)
+			{
+				s_leaveFileCheck = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+				std::error_code leaveEc;
+				testLeave = fs::exists(ActiveSettings::GetUserDataPath("gv_leave.txt"), leaveEc);
+				if (testLeave)
+					fs::remove(ActiveSettings::GetUserDataPath("gv_leave.txt"), leaveEc);
+			}
+			if ((pad.buttons & (kLeave | HostGamepad::kBack)) == kLeave || testLeave)
+			{
+				const auto t = std::chrono::steady_clock::now();
+				if (s_leaveStart == std::chrono::steady_clock::time_point{})
+					s_leaveStart = t;
+				if (testLeave || t - s_leaveStart >= std::chrono::seconds(2))
+				{
+					s_leaveStart = {};
+					cemuLog_log(LogType::Force, "Game Vault: Menu + LB + RB held, back to Game Vault");
+					s_menuOpen = false;
+					s_exitGameRequested = true;
+					return;
+				}
+			}
+			else
+				s_leaveStart = {};
+		}
+#endif
 		// hold View + Menu (Back + Start) for one second to open the menu
 		const bool combo = (pad.buttons & (HostGamepad::kBack | HostGamepad::kStart)) == (HostGamepad::kBack | HostGamepad::kStart);
 		const auto now = std::chrono::steady_clock::now();
@@ -1566,6 +1647,9 @@ bool HostApp::Initialize(const InitOptions& options, std::string& errorOut)
 	// write the log from the start instead of only once a game starts: on Xbox it's read through the Device Portal, and
 	// a session that never starts a game or gets terminated would otherwise leave no log at all
 	cemuLog_createLogFile(false);
+#ifdef CEMU_UWP
+	GameVault::StartReportLog();
+#endif
 	// the previous session's log is log_previous.txt now
 	if (auto problem = HostTools::CheckLastSession())
 		HostUI::SetLastSessionProblem(problem->title, problem->text);
@@ -2238,7 +2322,11 @@ void HostApp::DrawInGameMenu()
 			_SkylanderLabel(),
 			_DimSpaceLabel(),
 			_DimFigureLabel(),
+#ifdef CEMU_UWP
+			GameVault::Started() ? "Back to Game Vault" : "Exit to game list",
+#else
 			"Exit to game list",
+#endif
 			"Quit Cemu",
 		};
 		ImGui::TextDisabled("Cemu");

@@ -355,7 +355,7 @@ RendererOutputShader::OutputUniformVariables RendererOutputShader::FillUniformBl
 	vars.applySRGBEncoding = padView ? LatteGPUState.drcBufferUsesSRGB : LatteGPUState.tvBufferUsesSRGB;
 	vars.targetGamma = padView ? ActiveSettings::GetDRCGamma() : ActiveSettings::GetTVGamma();
 	vars.displayGamma = GetConfig().userDisplayGamma;
-	vars.sharpness = std::clamp<sint32>(GetConfig().output_sharpness, 0, 100) / 100.0f;
+	vars.sharpness = std::clamp<sint32>(s_gvSharpenPct >= 0 ? s_gvSharpenPct.load() : GetConfig().output_sharpness.GetValue(), 0, 100) / 100.0f;
 
 	return vars;
 }
@@ -370,6 +370,7 @@ RendererOutputShader* RendererOutputShader::s_hermit_shader;
 RendererOutputShader* RendererOutputShader::s_hermit_shader_ud;
 
 RendererOutputShader* RendererOutputShader::s_cas_shader;
+std::atomic_int RendererOutputShader::s_gvSharpenPct{ -1 };
 RendererOutputShader* RendererOutputShader::s_cas_shader_ud;
 RendererOutputShader* RendererOutputShader::s_fxaa_shader;
 RendererOutputShader* RendererOutputShader::s_fxaa_shader_ud;

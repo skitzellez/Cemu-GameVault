@@ -47,9 +47,13 @@ add_library(CemuHostFrontend
 if (CEMU_UWP)
 	target_sources(CemuHostFrontend PRIVATE
 		uwp/HostMainUWP.cpp
+		uwp/GameVaultUWP.cpp
+		uwp/UwpNetGame.cpp
+		uwp/UwpNetGame.h
+		GameVault.h
 	)
 	# C++/WinRT headers don't mix with the shared precompiled header, the file includes it itself
-	set_source_files_properties(uwp/HostMainUWP.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+	set_source_files_properties(uwp/HostMainUWP.cpp uwp/GameVaultUWP.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 	target_link_libraries(CemuHostFrontend PRIVATE xinputuap WindowsApp)
 else()
 	target_sources(CemuHostFrontend PRIVATE

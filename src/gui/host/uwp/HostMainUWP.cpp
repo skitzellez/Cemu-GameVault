@@ -11,6 +11,7 @@
 #include "interface/WindowSystem.h"
 #include "gui/host/HostApp.h"
 #include "gui/host/HostPlatform.h"
+#include "gui/host/GameVault.h"
 #include "config/CemuConfig.h"
 #include "config/LaunchSettings.h"
 #include "util/helpers/helpers.h"
@@ -179,10 +180,18 @@ namespace
 		return (uint32)key; // Windows.System.VirtualKey values are the Win32 VK_* codes
 	}
 
+	std::string s_gameVaultLinkError; // Game Vault's start link named a game that can't be opened
+
 	fs::path _LaunchPathFromProtocol(const IActivatedEventArgs& args)
 	{
 		// cemu:?path=<game> (or cmd=<game>, the convention used by Xbox frontends for Dolphin/RetroArch)
 		auto protocolArgs = args.as<ProtocolActivatedEventArgs>();
+		// Cemu for Game Vault: gamevault-cemu: / cemu: with Game Vault's extras (network games, the way back)
+		{
+			fs::path gv = GameVault::ParseLink(std::wstring(protocolArgs.Uri().RawUri()), s_gameVaultLinkError);
+			if (!gv.empty() || !s_gameVaultLinkError.empty())
+				return gv;
+		}
 		auto query = protocolArgs.Uri().QueryParsed();
 		for (uint32_t i = 0; i < query.Size(); i++)
 		{
@@ -299,6 +308,12 @@ namespace
 				// nothing to render with, show the error through the launcher if possible, otherwise just quit
 				s_quit = true;
 			}
+			if (!s_gameVaultLinkError.empty())
+			{
+				cemuLog_log(LogType::Force, "Game Vault: {}", s_gameVaultLinkError);
+				if (GameVault::Started())
+					s_quit = true; // Game Vault shows the reason
+			}
 
 			while (!s_quit)
 			{
@@ -316,6 +331,7 @@ namespace
 				}
 			}
 			HostApp::Shutdown();
+			GameVault::ReturnToGameVault(); // started by Game Vault: back there (does nothing otherwise)
 			CoreApplication::Exit();
 		}
 

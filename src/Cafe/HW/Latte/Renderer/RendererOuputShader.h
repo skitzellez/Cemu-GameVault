@@ -53,6 +53,9 @@ public:
 
 	// #909 AMD FidelityFX CAS style sharpening (Vulkan/D3D12 only, nullptr elsewhere)
 	static RendererOutputShader* s_cas_shader;
+	// Cemu for Game Vault: "Sharper picture" from Game Vault's start link turns CAS on for that run at this strength
+	// (0..100); -1 = the settings decide. Not saved
+	static std::atomic_int s_gvSharpenPct;
 	static RendererOutputShader* s_cas_shader_ud;
 	// #910 FXAA (Vulkan/D3D12 only)
 	static RendererOutputShader* s_fxaa_shader;

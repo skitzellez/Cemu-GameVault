@@ -6,17 +6,17 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap mp rescap">
 
-  <!-- Publisher must match the subject of the certificate the package is signed with (see .github/workflows) -->
+  <!-- Cemu for Game Vault: Game Vault's own app (publisher CN=GamerDad), updates the earlier Cemu for Game Vault -->
   <Identity
-    Name="CemuUWP.Unofficial"
-    Publisher="CN=CemuUWP"
-    Version="0.1.0.0" />
+    Name="GamerDad.CemuForGameVault"
+    Publisher="CN=GamerDad"
+    Version="0.2.7.0" />
 
-  <mp:PhoneIdentity PhoneProductId="6c1c7a7e-0c51-4bd3-9a23-2f0c6c1b7e11" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
+  <mp:PhoneIdentity PhoneProductId="2387940d-94ad-404e-b5e7-19d05f8242e7" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>Cemu UWP</DisplayName>
-    <PublisherDisplayName>Cemu UWP (unofficial)</PublisherDisplayName>
+    <DisplayName>Game Vault · Wii U (Cemu)</DisplayName>
+    <PublisherDisplayName>Skitzelles (Cemu build, Xbox port by PrismFox67)</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 
@@ -30,10 +30,10 @@
   </Resources>
 
   <Applications>
-    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="Cemu.App">
+    <Application Id="CemuUwp" Executable="$targetnametoken$.exe" EntryPoint="Cemu.App">
       <uap:VisualElements
-        DisplayName="Cemu UWP"
-        Description="Unofficial UWP build of the Cemu Wii U emulator with a Direct3D 12 renderer. Not affiliated with Nintendo."
+        DisplayName="Game Vault · Wii U (Cemu)"
+        Description="Cemu, the Wii U emulator, for Game Vault. Xbox port and Direct3D 12 renderer by PrismFox67. Wii U is a trademark of Nintendo; Cemu is not affiliated with Nintendo."
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png"
         BackgroundColor="transparent">
@@ -47,12 +47,26 @@
             <uap:DisplayName>Cemu</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
+        <!-- Game Vault's own link, so another Cemu installed next to it stays as it is -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="gamevault-cemu">
+            <uap:DisplayName>Cemu for Game Vault</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>
+  <!-- Game Vault's shared folder (same publisher): the one-time sign-in for a game on a network share (netcred) -->
+  <Extensions>
+    <Extension Category="windows.publisherCacheFolders">
+      <PublisherCacheFolders>
+        <Folder Name="games" />
+      </PublisherCacheFolders>
+    </Extension>
+  </Extensions>
 
   <Capabilities>
-    <Capability Name="internetClient" />
+    <Capability Name="internetClientServer" />
     <!-- LAN: motion from a phone app over DSU (UDP 26760) -->
     <Capability Name="privateNetworkClientServer" />
     <!-- the PowerPC recompiler generates code at runtime -->

@@ -538,6 +538,7 @@ std::string HostTools::GetBusyText()
 
 void HostTools::StartUpdateCheck()
 {
+	return; // Cemu for Game Vault: updates come through Game Vault, not from the Cemu-UWP builds page
 	std::thread([]() {
 		SetThreadName("UpdateCheck");
 		const std::string own = BUILD_VERSION_STRING; // the commit (short hash) this build was made from
