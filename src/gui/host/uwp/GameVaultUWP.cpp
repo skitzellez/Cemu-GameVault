@@ -227,7 +227,7 @@ namespace
 		std::wstring path;
 		try { path = std::wstring(Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\press_now"; }
 		catch (...) { return; }
-		std::ifstream f(fs::path(path));
+		std::ifstream f{ fs::path(path) };
 		if (!f)
 			return;
 		std::vector<PressStep> steps;
@@ -319,6 +319,22 @@ unsigned long TestXInputGetState(unsigned long index, void* xinputState)
 	if (st.lx || st.ly) { state->Gamepad.sThumbLX = st.lx; state->Gamepad.sThumbLY = st.ly; }
 	if (st.rx || st.ry) { state->Gamepad.sThumbRX = st.rx; state->Gamepad.sThumbRY = st.ry; }
 	return r;
+}
+
+unsigned long TestXInputGetCapabilities(unsigned long index, unsigned long flags, void* caps)
+{
+	XINPUT_CAPABILITIES* c = static_cast<XINPUT_CAPABILITIES*>(caps);
+	DWORD r = XInputGetCapabilities(index, flags, c);
+	if (r == ERROR_SUCCESS || index != 0)
+		return r;
+	std::scoped_lock lock(s_pressLock);
+	LoadPresses();
+	if (s_pressIndex >= s_pressSteps.size())
+		return r;
+	*c = {};
+	c->Type = XINPUT_DEVTYPE_GAMEPAD;
+	c->SubType = XINPUT_DEVSUBTYPE_GAMEPAD;
+	return ERROR_SUCCESS;
 }
 
 void ReturnToGameVault()

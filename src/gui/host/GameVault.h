@@ -39,6 +39,8 @@ namespace GameVault
 	// LX=<-1..1> LY= RX= RY=, "wait <ms>" for nothing. The file is deleted once read
 	// XInputGetState for controller index, with the test presses added (also when no controller is connected)
 	unsigned long TestXInputGetState(unsigned long index, void* xinputState);
+	// XInputGetCapabilities, connected for controller 1 while test presses are queued
+	unsigned long TestXInputGetCapabilities(unsigned long index, unsigned long flags, void* caps);
 
 	// opens Game Vault again (launchOnExit, with ?from=cemu-<reason> after a failed start). Once per run
 	void ReturnToGameVault();

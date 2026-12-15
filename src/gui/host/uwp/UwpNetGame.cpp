@@ -20,6 +20,10 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <map>
+#include <thread>
+#include <condition_variable>
+#include <chrono>
 #include <sstream>
 #include <type_traits>
 #include <vector>
@@ -28,6 +32,7 @@
 #include "Common/FileStream.h"
 #include "Cemu/Logging/CemuLogging.h"
 #include "Cafe/Filesystem/FST/KeyCache.h"
+#include "util/helpers/helpers.h"
 
 namespace CemuUwp::NetGame
 {
@@ -156,11 +161,19 @@ namespace
 	{
 	  public:
 		static constexpr uint64_t kChunk = 1 << 20; // cache piece
-		static constexpr size_t kSlots = 32;		// 32 MB of them
+		static constexpr size_t kSlots = 96;		// 96 MB of them (32 before 12-15: a looping scene read again every loop)
+		static constexpr uint64_t kAhead = 4;		// pieces read ahead in the background after a miss
 
 		SmbFile(const Smb2* api, Cred cred, std::string path) : m_api(api), m_cred(std::move(cred)), m_path(std::move(path)) {}
 		~SmbFile() override
 		{
+			{
+				std::lock_guard l(m_aheadLock);
+				m_aheadStop = true;
+			}
+			m_aheadCv.notify_all();
+			if (m_aheadThread.joinable())
+				m_aheadThread.join();
 			Drop();
 			Wipe(m_cred.password);
 		}
@@ -286,8 +299,30 @@ namespace
 			uint64_t at = chunk * kChunk;
 			size_t len = size_t(std::min<uint64_t>(kChunk, m_size - at));
 			pick->chunk = -1;
+			QueueAhead(chunk);
+			// read ahead already (or while waiting for the network, which the reader ahead may be using)
+			if (TakeReady(chunk, pick->data))
+			{
+				pick->chunk = int64_t(chunk);
+				pick->used = ++m_clock;
+				m_aheadHits++;
+				return pick;
+			}
+			std::unique_lock net(m_netLock);
+			if (TakeReady(chunk, pick->data))
+			{
+				pick->chunk = int64_t(chunk);
+				pick->used = ++m_clock;
+				m_aheadHits++;
+				return pick;
+			}
 			pick->data.resize(len);
-			if (!ReadNet(at, pick->data.data(), len))
+			const auto t0 = std::chrono::steady_clock::now();
+			bool readOk = ReadNet(at, pick->data.data(), len);
+			const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+			if (ms >= 100)
+				cemuLog_log(LogType::Force, "network: slow read at {:x}: {} ms (read ahead used {} times)", at, ms, m_aheadHits);
+			if (!readOk)
 			{
 				// once more on a fresh connection: the PC slept, the Wi-Fi blinked
 				cemuLog_log(LogType::Force, "network: read at {:x} failed ({}), connecting again", at,
@@ -311,6 +346,76 @@ namespace
 			return pick;
 		}
 
+		bool TakeReady(uint64_t chunk, std::vector<uint8_t>& out)
+		{
+			std::lock_guard l(m_aheadLock);
+			auto it = m_ready.find(chunk);
+			if (it == m_ready.end())
+				return false;
+			out = std::move(it->second);
+			m_ready.erase(it);
+			return true;
+		}
+
+		bool Cached(uint64_t chunk)
+		{
+			for (auto& s : m_slots)
+				if (s.chunk == int64_t(chunk))
+					return true;
+			return false;
+		}
+
+		// after a miss at chunk (m_lock held): the next pieces that aren't here yet, read by a background thread
+		void QueueAhead(uint64_t chunk)
+		{
+			const uint64_t last = (m_size + kChunk - 1) / kChunk;
+			std::vector<uint64_t> want;
+			for (uint64_t c = chunk + 1; c <= chunk + kAhead && c < last; c++)
+				if (!Cached(c))
+					want.push_back(c);
+			{
+				std::lock_guard l(m_aheadLock);
+				for (uint64_t c : want)
+					if (!m_ready.count(c) && std::find(m_queue.begin(), m_queue.end(), c) == m_queue.end())
+						m_queue.push_back(c);
+				while (m_queue.size() > 16)
+					m_queue.erase(m_queue.begin()); // the game jumped elsewhere: the oldest wishes go
+				if (!m_aheadThread.joinable())
+					m_aheadThread = std::thread([this] { AheadLoop(); });
+			}
+			m_aheadCv.notify_one();
+		}
+
+		void AheadLoop()
+		{
+			SetThreadName("NetReadAhead");
+			while (true)
+			{
+				uint64_t chunk;
+				{
+					std::unique_lock l(m_aheadLock);
+					m_aheadCv.wait(l, [this] { return m_aheadStop || !m_queue.empty(); });
+					if (m_aheadStop)
+						return;
+					chunk = m_queue.front();
+					m_queue.erase(m_queue.begin());
+					if (m_ready.count(chunk))
+						continue;
+				}
+				const uint64_t at = chunk * kChunk;
+				std::vector<uint8_t> data(size_t(std::min<uint64_t>(kChunk, m_size - at)));
+				{
+					std::lock_guard net(m_netLock);
+					if (!ReadNet(at, data.data(), data.size()))
+						continue; // the game's own read tries again (and connects again)
+				}
+				std::lock_guard l(m_aheadLock);
+				m_ready[chunk] = std::move(data);
+				while (m_ready.size() > 24)
+					m_ready.erase(m_ready.begin()); // never used: the lowest go
+			}
+		}
+
 		const Smb2* m_api;
 		Cred m_cred;
 		std::string m_path;
@@ -321,7 +426,14 @@ namespace
 		std::mutex m_lock;
 		Slot m_slots[kSlots];
 		uint64_t m_clock = 0;
-		uint64_t m_fetched = 0, m_fetches = 0, m_nextReport = 0;
+		uint64_t m_fetched = 0, m_fetches = 0, m_nextReport = 0, m_aheadHits = 0;
+		// read ahead: m_netLock keeps the one connection to one reader; m_aheadLock guards the queue and what was read
+		std::mutex m_netLock, m_aheadLock;
+		std::condition_variable m_aheadCv;
+		std::vector<uint64_t> m_queue;
+		std::map<uint64_t, std::vector<uint8_t>> m_ready;
+		std::thread m_aheadThread;
+		bool m_aheadStop = false;
 	};
 
 	// a small file read whole (a disc key next to the image)
