@@ -50,7 +50,9 @@ void LatteTextureReadbackInfoD3D12::StartTransfer()
 	dst.PlacedFootprint.Footprint.Depth = 1;
 	dst.PlacedFootprint.Footprint.RowPitch = m_rowPitch;
 	D3D12_BOX box{ 0, 0, 0, dst.PlacedFootprint.Footprint.Width, dst.PlacedFootprint.Footprint.Height, 1 };
+	D3D12_NoteCopy("readback", dst.pResource, 0, src.pResource, sub, &dst.PlacedFootprint.Footprint);
 	m_renderer->GetCommandList()->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+	D3D12_NoteCopyDone();
 
 	m_submissionId = m_renderer->GetRecordingSubmissionId();
 	m_renderer->m_hasRecordedWork = true;

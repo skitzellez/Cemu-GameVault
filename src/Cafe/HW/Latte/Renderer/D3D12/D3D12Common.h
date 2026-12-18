@@ -153,6 +153,12 @@ void D3D12_ResetRemovalReport();
 // thread with an explicitly reserved large stack (doesn't depend on the executable's default stack size)
 HANDLE D3D12_CreateLargeStackThread(std::function<void()> func);
 
+// the last texture copy handed to the driver, written into the crash log (a driver that crashes while it records a copy
+// names no texture)
+void D3D12_NoteCopy(const char* what, ID3D12Resource* dst, uint32 dstSub, ID3D12Resource* src, uint32 srcSub, const D3D12_SUBRESOURCE_FOOTPRINT* footprint = nullptr);
+void D3D12_NoteCopyDone();
+extern std::atomic<uint32> g_d3d12PipelinesInDriver;
+
 // diagnostic switch: an (empty) file with this name exists in the user folder
 bool D3D12_UserDataFileExists(const char* fileName);
 // #449 Magnesis A/B build switches (relgpr_selects, dxc_o3, probe_depth, query_sync, flip_pacing, feedback_copy): a

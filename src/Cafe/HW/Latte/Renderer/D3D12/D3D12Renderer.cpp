@@ -2096,6 +2096,15 @@ void D3D12Renderer::texture_loadSlice(LatteTexture* hostTexture, sint32 width, s
 		}
 	}
 
+	// Xbox One: the driver also crashes on uploads into layered / mipmapped render targets (Mario Kart 8's title screen,
+	// right after a 32x32x6 cube map). Those go into a plain texture first and are drawn into place
+	if (m_isXboxOne && desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && (desc.DepthOrArraySize > 1 || desc.MipLevels > 1) &&
+		(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) && !fmt.isInteger && !fmt.isCompressed && heightInBlocks != 0)
+	{
+		if (UploadSliceWithDraw(tex, mipIndex, sliceIndex, widthInBlocks, heightInBlocks, (const uint8*)pixelData, compressedImageSize / heightInBlocks))
+			return;
+	}
+
 	TransitionTexture(tex, mipIndex, 1, is3D ? 0 : sliceIndex, 1, D3D12_RESOURCE_STATE_COPY_DEST);
 	FlushBarriers();
 
@@ -2125,7 +2134,9 @@ void D3D12Renderer::texture_loadSlice(LatteTexture* hostTexture, sint32 width, s
 		srcLoc.PlacedFootprint.Footprint.Height = std::min<uint32>(layout.Footprint.Height, copyRows * blockDim);
 		srcLoc.PlacedFootprint.Footprint.Depth = 1;
 		srcLoc.PlacedFootprint.Footprint.RowPitch = rowPitch;
+		D3D12_NoteCopy("upload", resource, sub, upload.resource, 0, &srcLoc.PlacedFootprint.Footprint);
 		m_cmdList->CopyTextureRegion(&dst, 0, 0, is3D ? (UINT)sliceIndex : 0, &srcLoc, nullptr);
+		D3D12_NoteCopyDone();
 	};
 
 	if (!fmt.hasStencil)
@@ -2383,7 +2394,9 @@ void D3D12Renderer::texture_copyImageSubData(LatteTexture* src, sint32 srcMip, s
 				box.back = box.front + 1;
 				if (!_Check3DSlice(srcTex, srcMip, sSlice, "copy source") || !_Check3DSlice(dstTex, dstMip, dSlice, "copy destination"))
 					continue;
+				D3D12_NoteCopy("texture copy", t.pResource, t.SubresourceIndex, s.pResource, s.SubresourceIndex);
 				m_cmdList->CopyTextureRegion(&t, effectiveDstX, effectiveDstY, dstIs3D ? dSlice : 0, &s, &box);
+				D3D12_NoteCopyDone();
 			}
 			continue;
 		}
@@ -2433,7 +2446,9 @@ void D3D12Renderer::texture_copyImageSubData(LatteTexture* src, sint32 srcMip, s
 		if (!_Check3DSlice(srcTex, srcMip, sSlice, "copy source") || !_Check3DSlice(dstTex, dstMip, dSlice, "copy destination"))
 			continue;
 		D3D12_BOX box{ (UINT)effectiveSrcX, (UINT)effectiveSrcY, srcIs3D ? sSlice : 0, (UINT)(effectiveSrcX + widthBlocks * blockDimSrc), (UINT)(effectiveSrcY + heightBlocks * blockDimSrc), (srcIs3D ? sSlice : 0) + 1 };
+		D3D12_NoteCopy("texture to buffer", buf.pResource, 0, s.pResource, s.SubresourceIndex, &buf.PlacedFootprint.Footprint);
 		m_cmdList->CopyTextureRegion(&buf, 0, 0, 0, &s, &box);
+		D3D12_NoteCopyDone();
 		TransitionResource(m_bufferCacheScratch.Get(), m_bufferCacheScratchState, D3D12_RESOURCE_STATE_COPY_SOURCE);
 		FlushBarriers();
 		D3D12_TEXTURE_COPY_LOCATION t{};
@@ -2443,7 +2458,9 @@ void D3D12Renderer::texture_copyImageSubData(LatteTexture* src, sint32 srcMip, s
 		buf.PlacedFootprint.Footprint.Format = D3D12Format::GetTypelessFormat(dstTex->GetDesc().Format);
 		buf.PlacedFootprint.Footprint.Width = widthBlocks * blockDimDst;
 		buf.PlacedFootprint.Footprint.Height = heightBlocks * blockDimDst;
+		D3D12_NoteCopy("buffer to texture", t.pResource, t.SubresourceIndex, buf.pResource, 0, &buf.PlacedFootprint.Footprint);
 		m_cmdList->CopyTextureRegion(&t, effectiveDstX, effectiveDstY, dstIs3D ? dSlice : 0, &buf, nullptr);
+		D3D12_NoteCopyDone();
 	}
 	m_hasRecordedWork = true;
 }

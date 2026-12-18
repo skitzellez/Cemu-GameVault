@@ -95,3 +95,41 @@ void D3D12_SetDebugName(ID3D12Object* object, const std::string& name)
 	std::wstring wname(name.begin(), name.end());
 	object->SetName(wname.c_str());
 }
+
+std::atomic<uint32> g_d3d12PipelinesInDriver{ 0 };
+static char s_copyNote[512] = "none";
+static std::atomic<bool> s_copyNoteActive{ false };
+
+static void _DescribeResource(ID3D12Resource* r, char* out, size_t size)
+{
+	if (!r)
+	{
+		snprintf(out, size, "null");
+		return;
+	}
+	const D3D12_RESOURCE_DESC d = r->GetDesc();
+	snprintf(out, size, "%s %llux%ux%u mips %u fmt %u flags %x", d.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER ? "buffer" : "texture", (unsigned long long)d.Width, d.Height,
+		(uint32)d.DepthOrArraySize, (uint32)d.MipLevels, (uint32)d.Format, (uint32)d.Flags);
+}
+
+void D3D12_NoteCopy(const char* what, ID3D12Resource* dst, uint32 dstSub, ID3D12Resource* src, uint32 srcSub, const D3D12_SUBRESOURCE_FOOTPRINT* footprint)
+{
+	char d[128], s[128], f[96] = "";
+	_DescribeResource(dst, d, sizeof(d));
+	_DescribeResource(src, s, sizeof(s));
+	if (footprint)
+		snprintf(f, sizeof(f), ", footprint %ux%u fmt %u pitch %u", footprint->Width, footprint->Height, (uint32)footprint->Format, footprint->RowPitch);
+	snprintf(s_copyNote, sizeof(s_copyNote), "%s: to %s sub %u, from %s sub %u%s", what, d, dstSub, s, srcSub, f);
+	s_copyNoteActive = true;
+}
+
+void D3D12_NoteCopyDone()
+{
+	s_copyNoteActive = false;
+}
+
+// called by the crash handler
+void D3D12_GetCrashNote(char* out, size_t size)
+{
+	snprintf(out, size, "D3D12 last texture copy (%s): %s\nD3D12 pipelines being created: %u\n", s_copyNoteActive ? "inside the driver" : "finished", s_copyNote, g_d3d12PipelinesInDriver.load());
+}

@@ -164,7 +164,9 @@ void LatteTextureViewD3D12::UpdateSliceCopy()
 		src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
 		src.SubresourceIndex = srcSub;
 		// depth resources only allow whole subresource copies (no box)
+		D3D12_NoteCopy("slice copy", dst.pResource, dst.SubresourceIndex, src.pResource, srcSub);
 		m_renderer->GetCommandList()->CopyTextureRegion(&dst, 0, 0, 0, &src, m_baseTexture->isDepth ? nullptr : &box);
+		D3D12_NoteCopyDone();
 	}
 	m_renderer->TransitionResource(m_sliceCopy.Get(), m_sliceCopyState, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 	m_renderer->m_hasRecordedWork = true;

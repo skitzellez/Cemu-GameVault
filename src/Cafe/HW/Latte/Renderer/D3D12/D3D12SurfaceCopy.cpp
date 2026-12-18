@@ -236,9 +236,10 @@ bool D3D12Renderer::texture_copySliceScaled(LatteTexture* src, sint32 srcMip, si
 // first channel as depth (depth <-> color conversions, and depth copies D3D12 can't do with CopyTextureRegion: those
 // must cover whole subresources), a color target gets it in red. With srcWidth/srcHeight set, the source region is scaled
 // to the target's and all channels are copied (same format)
-bool D3D12Renderer::RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcMip, sint32 srcSlice, sint32 srcX, sint32 srcY, LatteTextureD3D12* dstTex, sint32 dstMip, sint32 dstSlice, sint32 dstX, sint32 dstY, sint32 width, sint32 height, sint32 srcWidth, sint32 srcHeight)
+bool D3D12Renderer::RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcMip, sint32 srcSlice, sint32 srcX, sint32 srcY, LatteTextureD3D12* dstTex, sint32 dstMip, sint32 dstSlice, sint32 dstX, sint32 dstY, sint32 width, sint32 height, sint32 srcWidth, sint32 srcHeight, ID3D12Resource* stagingSrc)
 {
-	const bool scaled = srcWidth > 0 && srcHeight > 0 && (srcWidth != width || srcHeight != height);
+	// stagingSrc: a plain 2D texture of the target's format, already readable by shaders, instead of srcTex
+	const bool scaled = stagingSrc || (srcWidth > 0 && srcHeight > 0 && (srcWidth != width || srcHeight != height));
 	RendererShaderD3D12* ps;
 	if (scaled)
 		ps = dstTex->isDepth ? m_internal->copyPSDepthScaled.get() : m_internal->copyPSColorScaled.get();
@@ -246,7 +247,9 @@ bool D3D12Renderer::RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcM
 		ps = dstTex->isDepth ? m_internal->copyPSColorToDepth.get() : m_internal->copyPSDepthToColor.get();
 	if (!ps)
 		return false;
-	const DXGI_FORMAT rtvFormat = dstTex->isDepth ? DXGI_FORMAT_UNKNOWN : dstTex->GetFormatInfo().rtvFormat;
+	DXGI_FORMAT rtvFormat = dstTex->isDepth ? DXGI_FORMAT_UNKNOWN : dstTex->GetFormatInfo().rtvFormat;
+	if (stagingSrc && rtvFormat == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)
+		rtvFormat = DXGI_FORMAT_R8G8B8A8_UNORM; // the bits as they are, no conversion on either side
 	const DXGI_FORMAT dsvFormat = dstTex->isDepth ? dstTex->GetFormatInfo().dsvFormat : DXGI_FORMAT_UNKNOWN;
 	if (!dstTex->isDepth && rtvFormat == DXGI_FORMAT_UNKNOWN)
 	{
@@ -254,7 +257,8 @@ bool D3D12Renderer::RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcM
 		return false;
 	}
 	ID3D12PipelineState* pso = m_pipelineCache->GetInternalPipeline(m_internal->copyVS.get(), ps, rtvFormat, dsvFormat, dstTex->isDepth, false);
-	if (!pso || !srcTex->GetResource() || !dstTex->GetResource())
+	ID3D12Resource* srcResource = stagingSrc ? stagingSrc : srcTex->GetResource();
+	if (!pso || !srcResource || !dstTex->GetResource())
 		return false;
 	// acquire the sampler table before recording any state (see GetSamplerTable)
 	D3D12_SAMPLER_DESC sampler = _MakeSampler(false);
@@ -262,7 +266,7 @@ bool D3D12Renderer::RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcM
 
 	// source SRV of a single mip/slice. Depth textures are read through their depth SRV format
 	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-	srvDesc.Format = srcTex->GetFormatInfo().srvFormat;
+	srvDesc.Format = stagingSrc ? rtvFormat : srcTex->GetFormatInfo().srvFormat;
 	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
 	srvDesc.Texture2DArray.MostDetailedMip = srcMip;
@@ -277,9 +281,10 @@ bool D3D12Renderer::RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcM
 		srvDesc.Texture2D.PlaneSlice = 0;
 	}
 	D3D12_CPU_DESCRIPTOR_HANDLE srv = m_stagingViewHeap->Allocate();
-	m_device->CreateShaderResourceView(srcTex->GetResource(), &srvDesc, srv);
+	m_device->CreateShaderResourceView(srcResource, &srvDesc, srv);
 
-	TransitionTexture(srcTex, srcMip, 1, srcSlice, 1, LatteTextureD3D12::kShaderReadState);
+	if (!stagingSrc)
+		TransitionTexture(srcTex, srcMip, 1, srcSlice, 1, LatteTextureD3D12::kShaderReadState);
 	TransitionTexture(dstTex, dstMip, 1, dstSlice, 1, dstTex->isDepth ? D3D12_RESOURCE_STATE_DEPTH_WRITE : D3D12_RESOURCE_STATE_RENDER_TARGET);
 	FlushBarriers();
 
@@ -357,4 +362,75 @@ bool D3D12Renderer::RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcM
 	InvalidateDrawState();
 	m_hasRecordedWork = true;
 	return true;
+}
+
+bool D3D12Renderer::UploadSliceWithDraw(LatteTextureD3D12* tex, sint32 mip, sint32 slice, uint32 width, uint32 height, const uint8* data, uint32 srcRowBytes)
+{
+	const D3D12_RESOURCE_DESC& texDesc = tex->GetDesc();
+	const uint32 w = std::min<uint32>(width, std::max<uint32>(1, (uint32)(texDesc.Width >> mip)));
+	const uint32 h = std::min<uint32>(height, std::max<uint32>(1, texDesc.Height >> mip));
+	if (w == 0 || h == 0)
+		return false;
+	auto it = std::find_if(m_drawUploadStaging.begin(), m_drawUploadStaging.end(), [&](const DrawUploadStaging& s) { return s.format == texDesc.Format && s.width == w && s.height == h; });
+	if (it == m_drawUploadStaging.end())
+	{
+		DrawUploadStaging s{};
+		s.format = texDesc.Format;
+		s.width = w;
+		s.height = h;
+		s.state = D3D12_RESOURCE_STATE_COPY_DEST;
+		D3D12_RESOURCE_DESC desc = texDesc;
+		desc.Width = w;
+		desc.Height = h;
+		desc.DepthOrArraySize = 1;
+		desc.MipLevels = 1;
+		desc.Flags = D3D12_RESOURCE_FLAG_NONE;
+		D3D12_HEAP_PROPERTIES heap = D3D12_HeapProps(D3D12_HEAP_TYPE_DEFAULT);
+		if (FAILED(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, s.state, nullptr, IID_PPV_ARGS(&s.resource))))
+		{
+			cemuLog_logOnce(LogType::Force, "D3D12: Xbox One: no staging texture for a drawn upload, using a copy");
+			return false;
+		}
+		if (m_drawUploadStaging.size() >= 32)
+		{
+			ReleaseResourceDeferred(std::move(m_drawUploadStaging.front().resource));
+			m_drawUploadStaging.erase(m_drawUploadStaging.begin());
+		}
+		m_drawUploadStaging.emplace_back(std::move(s));
+	}
+	else
+	{
+		std::rotate(it, it + 1, m_drawUploadStaging.end());
+	}
+	DrawUploadStaging& staging = m_drawUploadStaging.back();
+
+	D3D12_RESOURCE_DESC desc = staging.resource->GetDesc();
+	D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout;
+	UINT numRows;
+	UINT64 rowSize, totalBytes;
+	m_device->GetCopyableFootprints(&desc, 0, 1, 0, &layout, &numRows, &rowSize, &totalBytes);
+	D3D12UploadAllocation upload = AllocateUpload(totalBytes, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+	for (uint32 row = 0; row < h; row++)
+		memcpy(upload.cpuPtr + (size_t)row * layout.Footprint.RowPitch, data + (size_t)row * srcRowBytes, std::min<size_t>(srcRowBytes, (size_t)rowSize));
+	TransitionResource(staging.resource.Get(), staging.state, D3D12_RESOURCE_STATE_COPY_DEST);
+	FlushBarriers();
+	D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
+	dst.pResource = staging.resource.Get();
+	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	src.pResource = upload.resource;
+	src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+	src.PlacedFootprint = layout;
+	src.PlacedFootprint.Offset = upload.offset;
+	D3D12_NoteCopy("staging upload", dst.pResource, 0, src.pResource, 0, &src.PlacedFootprint.Footprint);
+	m_cmdList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+	D3D12_NoteCopyDone();
+	TransitionResource(staging.resource.Get(), staging.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+	FlushBarriers();
+	m_hasRecordedWork = true;
+	const bool drawn = RecordSurfaceCopyDraw(nullptr, 0, 0, 0, 0, tex, mip, slice, 0, 0, (sint32)w, (sint32)h, (sint32)w, (sint32)h, staging.resource.Get());
+	static uint32 s_logged = 0;
+	if (s_logged++ < 24)
+		cemuLog_log(LogType::Force, "D3D12: Xbox One: upload drawn ({}), {:08x} {}x{}x{} fmt {:04x} mip {} slice {}", drawn ? "ok" : "failed", tex->physAddress, texDesc.Width, texDesc.Height,
+			texDesc.DepthOrArraySize, (uint32)tex->format, mip, slice);
+	return drawn;
 }

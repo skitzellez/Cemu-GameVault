@@ -684,6 +684,31 @@ cemu_use_precompiled_header(CemuCafe)
 # Game Vault: built on its own (its debug info and the shared header's broke the link)
 set_source_files_properties(HW/Latte/Core/GvHitchWatch.cpp HW/Latte/Renderer/D3D12/D3D12Renderer.cpp HW/Latte/Renderer/D3D12/RendererShaderD3D12.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 set_property(SOURCE HW/Latte/Renderer/D3D12/D3D12Renderer.cpp HW/Latte/Renderer/D3D12/RendererShaderD3D12.cpp APPEND PROPERTY COMPILE_OPTIONS "/GL-")
+set(GV_D3D12_OWN_PCH
+	HW/Latte/Core/LattePerformanceMonitor.cpp
+	HW/Latte/Core/LatteShaderCache.cpp
+	HW/Latte/Renderer/D3D12/CachedFBOD3D12.cpp
+	HW/Latte/Renderer/D3D12/D3D12Common.cpp
+	HW/Latte/Renderer/D3D12/D3D12DescriptorHeaps.cpp
+	HW/Latte/Renderer/D3D12/D3D12Format.cpp
+	HW/Latte/Renderer/D3D12/D3D12FrameInterpolator.cpp
+	HW/Latte/Renderer/D3D12/D3D12ImGui.cpp
+	HW/Latte/Renderer/D3D12/D3D12LocalArraySelfTest.cpp
+	HW/Latte/Renderer/D3D12/D3D12Memory.cpp
+	HW/Latte/Renderer/D3D12/D3D12PipelineCache.cpp
+	HW/Latte/Renderer/D3D12/D3D12Query.cpp
+	HW/Latte/Renderer/D3D12/D3D12RendererCore.cpp
+	HW/Latte/Renderer/D3D12/D3D12ShaderCompiler.cpp
+	HW/Latte/Renderer/D3D12/D3D12ShaderTranslate.cpp
+	HW/Latte/Renderer/D3D12/D3D12ShaderTranslateHLSL.cpp
+	HW/Latte/Renderer/D3D12/D3D12SpirvRemap.cpp
+	HW/Latte/Renderer/D3D12/D3D12SurfaceCopy.cpp
+	HW/Latte/Renderer/D3D12/D3D12SwapChain.cpp
+	HW/Latte/Renderer/D3D12/D3D12TextureReadback.cpp
+	HW/Latte/Renderer/D3D12/LatteTextureD3D12.cpp
+	HW/Latte/Renderer/D3D12/LatteTextureViewD3D12.cpp)
+set_source_files_properties(${GV_D3D12_OWN_PCH} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set_property(SOURCE ${GV_D3D12_OWN_PCH} APPEND PROPERTY COMPILE_OPTIONS "/GL-" "/FICommon/precompiled.h")
 
 if (ENABLE_LIBUSB)
   target_sources(CemuCafe PRIVATE

@@ -139,7 +139,17 @@ public:
 	void surfaceCopy_copySurfaceWithFormatConversion(LatteTexture* sourceTexture, sint32 srcMip, sint32 srcSlice, LatteTexture* destinationTexture, sint32 dstMip, sint32 dstSlice, sint32 width, sint32 height) override;
 	bool texture_copySliceScaled(LatteTexture* src, sint32 srcMip, sint32 srcSlice, sint32 srcX, sint32 srcY, sint32 srcWidth, sint32 srcHeight, LatteTexture* dst, sint32 dstMip, sint32 dstSlice, sint32 dstX, sint32 dstY, sint32 dstWidth, sint32 dstHeight) override;
 	// srcWidth/srcHeight: size of the source region if it differs from the target's (scaled copy), 0 = same
-	bool RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcMip, sint32 srcSlice, sint32 srcX, sint32 srcY, LatteTextureD3D12* dstTex, sint32 dstMip, sint32 dstSlice, sint32 dstX, sint32 dstY, sint32 width, sint32 height, sint32 srcWidth = 0, sint32 srcHeight = 0);
+	bool RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcMip, sint32 srcSlice, sint32 srcX, sint32 srcY, LatteTextureD3D12* dstTex, sint32 dstMip, sint32 dstSlice, sint32 dstX, sint32 dstY, sint32 width, sint32 height, sint32 srcWidth = 0, sint32 srcHeight = 0, ID3D12Resource* stagingSrc = nullptr);
+	// Xbox One: texture upload through a plain staging texture and a draw (D3D12SurfaceCopy.cpp)
+	bool UploadSliceWithDraw(LatteTextureD3D12* tex, sint32 mip, sint32 slice, uint32 width, uint32 height, const uint8* data, uint32 srcRowBytes);
+	struct DrawUploadStaging
+	{
+		ComPtr<ID3D12Resource> resource;
+		D3D12_RESOURCE_STATES state;
+		DXGI_FORMAT format;
+		uint32 width, height;
+	};
+	std::vector<DrawUploadStaging> m_drawUploadStaging; // most recently used last
 
 	void bufferCache_init(const sint32 bufferSize) override;
 	void bufferCache_upload(uint8* buffer, sint32 size, uint32 bufferOffset) override;

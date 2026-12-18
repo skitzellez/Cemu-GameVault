@@ -586,7 +586,9 @@ private:
 		if (countAsNew)
 			g_compiling_pipelines++;
 		const auto start = std::chrono::steady_clock::now();
+		g_d3d12PipelinesInDriver++;
 		HRESULT hr = device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&info->pso));
+		g_d3d12PipelinesInDriver--;
 		D3D12PipelineQuarantine::t_creatingKey = 0;
 		D3D12_Checkpoint(device.Get(), "game pipeline created");
 		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();

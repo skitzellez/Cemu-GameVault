@@ -6,6 +6,8 @@
 
 #include <Windows.h>
 
+void D3D12_GetCrashNote(char* out, size_t size); // D3D12Common.cpp
+
 // "module+offset" for an address, empty if it isn't inside a loaded module
 static std::string _DescribeAddress(uint64 address)
 {
@@ -30,6 +32,11 @@ static LONG WINAPI _CemuUnhandledExceptionFilter(EXCEPTION_POINTERS* e)
 	if (!CrashLog_Create())
 		return EXCEPTION_CONTINUE_SEARCH;
 	cemuLog_writePlainToLog(fmt::format("\nCrashlog for {}\n", BUILD_VERSION_WITH_NAME_STRING));
+	{
+		char note[700];
+		D3D12_GetCrashNote(note, sizeof(note));
+		cemuLog_writePlainToLog(note);
+	}
 	if (e && e->ExceptionRecord)
 	{
 		const uint64 address = (uint64)e->ExceptionRecord->ExceptionAddress;
