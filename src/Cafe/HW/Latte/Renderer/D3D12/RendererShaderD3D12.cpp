@@ -1,8 +1,10 @@
+#include "Common/precompiled.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/RendererShaderD3D12.h"
 #include "config/ActiveSettings.h"
 #include "Cemu/FileCache/FileCache.h"
 #include "util/helpers/helpers.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/D3D12ShaderTranslate.h"
+#include "Cafe/HW/Latte/Renderer/D3D12/D3D12ShaderCompiler.h"
 
 #include <fstream>
 
@@ -58,9 +60,18 @@ public:
 		if (m_threadsActive.exchange(true))
 			return;
 		// FXC is considerably more expensive than glslang alone, use a few more threads than the Vulkan backend
-		const uint32 threadCount = std::clamp<uint32>(std::thread::hardware_concurrency() / 2, 2, 6);
+		// Xbox One (FXC on slow cores): the first start of a game took 11 minutes with 4 threads. Use nearly all cores, at a
+		// lower priority so the game's own threads win while it runs
+		const bool fxc = D3D12ShaderCompiler::GetBackend() == D3D12ShaderCompiler::Backend::FXC;
+		const uint32 cores = std::thread::hardware_concurrency();
+		const uint32 threadCount = std::clamp<uint32>(fxc ? std::max<uint32>(cores, 3) - 1 : cores / 2, 2, fxc ? 7 : 6);
 		for (uint32 i = 0; i < threadCount; ++i)
+		{
 			m_threads.emplace_back(D3D12_CreateLargeStackThread([this]() { CompilerThreadFunc(); })); // FXC recurses deeply on large shaders
+			if (fxc)
+				SetThreadPriority(m_threads.back(), THREAD_PRIORITY_BELOW_NORMAL);
+		}
+		cemuLog_log(LogType::Force, "D3D12: {} shader compile threads ({} cores)", threadCount, cores);
 	}
 
 	void StopThreads()

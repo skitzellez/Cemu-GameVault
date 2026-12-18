@@ -8,14 +8,14 @@
 
   <!-- Cemu for Game Vault: Game Vault's own app (publisher CN=GamerDad), updates the earlier Cemu for Game Vault -->
   <Identity
-    Name="GamerDad.CemuForGameVault"
+    Name="GamerDad.CemuXboxOneTest"
     Publisher="CN=GamerDad"
-    Version="0.2.7.147" />
+    Version="0.2.7.150" />
 
-  <mp:PhoneIdentity PhoneProductId="2387940d-94ad-404e-b5e7-19d05f8242e7" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
+  <mp:PhoneIdentity PhoneProductId="5b0c1f5e-3a0e-4d0c-9f0b-6a5d1c7e2b41" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>Game Vault · Wii U (Cemu)</DisplayName>
+    <DisplayName>Cemu Xbox One Test</DisplayName>
     <PublisherDisplayName>Skitzelles (Cemu build, Xbox port by PrismFox67)</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -32,7 +32,7 @@
   <Applications>
     <Application Id="CemuUwp" Executable="$targetnametoken$.exe" EntryPoint="Cemu.App">
       <uap:VisualElements
-        DisplayName="Game Vault · Wii U (Cemu)"
+        DisplayName="Cemu Xbox One Test"
         Description="Cemu, the Wii U emulator, for Game Vault. Xbox port and Direct3D 12 renderer by PrismFox67. Wii U is a trademark of Nintendo; Cemu is not affiliated with Nintendo."
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png"
@@ -41,16 +41,10 @@
         <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#14171c" />
       </uap:VisualElements>
       <Extensions>
-        <!-- frontends can start a game with cemu:?path=<game path> -->
-        <uap:Extension Category="windows.protocol">
-          <uap:Protocol Name="cemu">
-            <uap:DisplayName>Cemu</uap:DisplayName>
-          </uap:Protocol>
-        </uap:Extension>
         <!-- Game Vault's own link, so another Cemu installed next to it stays as it is -->
         <uap:Extension Category="windows.protocol">
-          <uap:Protocol Name="gamevault-cemu">
-            <uap:DisplayName>Cemu for Game Vault</uap:DisplayName>
+          <uap:Protocol Name="gamevault-cemu-one">
+            <uap:DisplayName>Cemu Xbox One Test</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
       </Extensions>

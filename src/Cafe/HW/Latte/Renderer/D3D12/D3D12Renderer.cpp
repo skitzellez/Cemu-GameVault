@@ -1,3 +1,4 @@
+#include "Common/precompiled.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/D3D12Renderer.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/D3D12SwapChain.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/D3D12FrameInterpolator.h"
@@ -250,6 +251,12 @@ void D3D12Renderer::CreateDevice()
 			break;
 		}
 	}
+	// xbox_one_paths in magnesis_ab.txt takes the Xbox One paths (FXC, no buffer copies into depth) on a Series console
+	if (D3D12_AbToggle("xbox_one_paths"))
+		m_highestShaderModel = D3D_SHADER_MODEL_5_1;
+	m_isXboxOne = m_selectedDeviceName.rfind("SraKmd", 0) == 0 && (uint32)m_highestShaderModel < 0x60;
+	if (m_isXboxOne)
+		cemuLog_log(LogType::Force, "D3D12: Xbox One paths on (depth textures are never filled by buffer copies)");
 	D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
 	D3D12_FEATURE_DATA_ARCHITECTURE architecture{};
 	m_isUma = SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &architecture, sizeof(architecture))) && architecture.UMA;
@@ -1453,6 +1460,7 @@ namespace
 		{ "bc_array_serial", nullptr }, // #826: block compressed array writes one at a time on the GPU thread (was missing here)
 		{ "pressure_idle_3", nullptr }, // #846: soft memory pressure releases textures idle for 3 frames again (not 10 s)
 		{ "local_array_selftest", nullptr }, // #877: runs the PS local-array self-test at renderer startup (was always on)
+		{ "xbox_one_paths", nullptr }, // the Xbox One code paths (FXC, no buffer copies into depth) on a Series console
 	};
 	std::mutex s_abMutex;
 	std::atomic<bool> s_abLoaded{ false };
@@ -1997,6 +2005,19 @@ void D3D12Renderer::texture_loadSlice(LatteTexture* hostTexture, sint32 width, s
 		return;
 
 	const D3D12_RESOURCE_DESC& desc = tex->GetDesc();
+	if (m_isXboxOne && tex->isDepth)
+	{
+		// The Xbox One driver reads through a bad pointer (umd12ddi.dll) while it records this copy: Mario Kart 8, a D16
+		// depth buffer created by a clear. What the guest has in memory for a depth buffer is stale anyway, so a new
+		// texture is cleared and a later reload keeps what the GPU drew
+		static uint32 s_logged = 0;
+		if (s_logged++ < 16)
+			cemuLog_log(LogType::Force, "D3D12: Xbox One: depth upload skipped, {:08x} {}x{}x{} fmt {:04x} mip {} slice {} load #{}", tex->physAddress,
+				desc.Width, desc.Height, desc.DepthOrArraySize, (uint32)tex->format, mipIndex, sliceIndex, tex->reloadCount);
+		if (tex->reloadCount <= 1)
+			texture_clearDepthSlice(tex, sliceIndex, mipIndex, true, fmt.hasStencil, 0.0f, 0);
+		return;
+	}
 	const uint32 blockDim = fmt.isCompressed ? 4 : 1;
 	const uint32 widthInBlocks = (uint32)(width + blockDim - 1) / blockDim;
 	const uint32 heightInBlocks = (uint32)(height + blockDim - 1) / blockDim;
@@ -2334,7 +2355,7 @@ void D3D12Renderer::texture_copyImageSubData(LatteTexture* src, sint32 srcMip, s
 			const bool wholeSubresources = effectiveSrcX == 0 && effectiveSrcY == 0 && effectiveDstX == 0 && effectiveDstY == 0 &&
 				effectiveCopyWidth == mipSize(srcTex, srcMip, false) && effectiveCopyHeight == mipSize(srcTex, srcMip, true) &&
 				effectiveCopyWidth == mipSize(dstTex, dstMip, false) && effectiveCopyHeight == mipSize(dstTex, dstMip, true);
-			if (!wholeSubresources)
+			if (!wholeSubresources || (m_isXboxOne && !dstFmt.hasStencil))
 			{
 				if (dstFmt.hasStencil)
 					cemuLog_logOnce(LogType::Force, "D3D12: partial depth/stencil copies are drawn, the stencil is not copied");
@@ -2364,6 +2385,13 @@ void D3D12Renderer::texture_copyImageSubData(LatteTexture* src, sint32 srcMip, s
 					continue;
 				m_cmdList->CopyTextureRegion(&t, effectiveDstX, effectiveDstY, dstIs3D ? dSlice : 0, &s, &box);
 			}
+			continue;
+		}
+		// Xbox One: the bounce below ends in a buffer -> depth copy, which crashes its driver. Draw it
+		if (m_isXboxOne && dstTex->isDepth && !srcIs3D && !dstIs3D)
+		{
+			cemuLog_logOnce(LogType::Force, "D3D12: Xbox One: copy into a depth texture is drawn (fmt {:04x} -> {:04x})", (uint32)srcTex->format, (uint32)dstTex->format);
+			RecordSurfaceCopyDraw(srcTex, srcMip, sSlice, effectiveSrcX, effectiveSrcY, dstTex, dstMip, dSlice, effectiveDstX, effectiveDstY, effectiveCopyWidth, effectiveCopyHeight);
 			continue;
 		}
 		// different format families (e.g. depth -> color or RGBA8 -> R32). Bounce through a buffer, which reinterprets

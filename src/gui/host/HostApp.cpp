@@ -1696,7 +1696,15 @@ bool HostApp::Initialize(const InitOptions& options, std::string& errorOut)
 	}
 
 	// #849: Cemu data folder (shader caches, graphic packs, theme, figures) on a USB drive, same fallback as the save folder
-	if (const std::string dataFolder = GetConfig().host_data_path.GetValue(); !dataFolder.empty())
+	std::string dataFolder = GetConfig().host_data_path.GetValue();
+	if (dataFolder.empty())
+	{
+		// Xbox One test app: take over the compiled shaders of the normal Cemu when they are on the Dev Mode drive
+		std::error_code ec;
+		if (fs::is_directory(_utf8ToPath("D:/DevelopmentFiles/CEMU/Data"), ec))
+			dataFolder = "D:/DevelopmentFiles/CEMU/Data";
+	}
+	if (!dataFolder.empty())
 	{
 		const fs::path folder = _utf8ToPath(dataFolder);
 		std::error_code dataEc;

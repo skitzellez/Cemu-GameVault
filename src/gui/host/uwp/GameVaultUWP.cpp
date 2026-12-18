@@ -75,7 +75,7 @@ void SetReturnReason(const std::string& reason)
 fs::path ParseLink(const std::wstring& rawUri, std::string& errorOut)
 {
 	errorOut.clear();
-	if (!StartsWithI(rawUri, L"cemu:") && !StartsWithI(rawUri, L"gamevault-cemu:"))
+	if (!StartsWithI(rawUri, L"cemu:") && !StartsWithI(rawUri, L"gamevault-cemu:") && !StartsWithI(rawUri, L"gamevault-cemu-one:"))
 		return {};
 	std::wstring game, launchOnExit, netcred;
 	try
