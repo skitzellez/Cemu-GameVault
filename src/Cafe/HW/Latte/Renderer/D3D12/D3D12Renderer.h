@@ -142,6 +142,8 @@ public:
 	bool RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcMip, sint32 srcSlice, sint32 srcX, sint32 srcY, LatteTextureD3D12* dstTex, sint32 dstMip, sint32 dstSlice, sint32 dstX, sint32 dstY, sint32 width, sint32 height, sint32 srcWidth = 0, sint32 srcHeight = 0, ID3D12Resource* stagingSrc = nullptr);
 	// Xbox One: texture upload through a plain staging texture and a draw (D3D12SurfaceCopy.cpp)
 	bool UploadSliceWithDraw(LatteTextureD3D12* tex, sint32 mip, sint32 slice, uint32 width, uint32 height, const uint8* data, uint32 srcRowBytes);
+	// Xbox One: block compressed arrays, through a plain staging texture and a texture to texture copy
+	bool UploadCompressedSlice(LatteTextureD3D12* tex, sint32 mip, sint32 slice, uint32 heightInBlocks, const uint8* data, uint32 srcRowBytes);
 	struct DrawUploadStaging
 	{
 		ComPtr<ID3D12Resource> resource;
@@ -150,6 +152,8 @@ public:
 		uint32 width, height;
 	};
 	std::vector<DrawUploadStaging> m_drawUploadStaging; // most recently used last
+	// a w x h staging texture of tex's format filled with data, nullptr if it can't be created. Valid until the next call
+	DrawUploadStaging* FillUploadStaging(LatteTextureD3D12* tex, uint32 w, uint32 h, uint32 rows, const uint8* data, uint32 srcRowBytes);
 
 	void bufferCache_init(const sint32 bufferSize) override;
 	void bufferCache_upload(uint8* buffer, sint32 size, uint32 bufferOffset) override;

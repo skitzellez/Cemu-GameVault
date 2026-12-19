@@ -364,13 +364,9 @@ bool D3D12Renderer::RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcM
 	return true;
 }
 
-bool D3D12Renderer::UploadSliceWithDraw(LatteTextureD3D12* tex, sint32 mip, sint32 slice, uint32 width, uint32 height, const uint8* data, uint32 srcRowBytes)
+D3D12Renderer::DrawUploadStaging* D3D12Renderer::FillUploadStaging(LatteTextureD3D12* tex, uint32 w, uint32 h, uint32 rows, const uint8* data, uint32 srcRowBytes)
 {
 	const D3D12_RESOURCE_DESC& texDesc = tex->GetDesc();
-	const uint32 w = std::min<uint32>(width, std::max<uint32>(1, (uint32)(texDesc.Width >> mip)));
-	const uint32 h = std::min<uint32>(height, std::max<uint32>(1, texDesc.Height >> mip));
-	if (w == 0 || h == 0)
-		return false;
 	auto it = std::find_if(m_drawUploadStaging.begin(), m_drawUploadStaging.end(), [&](const DrawUploadStaging& s) { return s.format == texDesc.Format && s.width == w && s.height == h; });
 	if (it == m_drawUploadStaging.end())
 	{
@@ -388,8 +384,8 @@ bool D3D12Renderer::UploadSliceWithDraw(LatteTextureD3D12* tex, sint32 mip, sint
 		D3D12_HEAP_PROPERTIES heap = D3D12_HeapProps(D3D12_HEAP_TYPE_DEFAULT);
 		if (FAILED(m_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, s.state, nullptr, IID_PPV_ARGS(&s.resource))))
 		{
-			cemuLog_logOnce(LogType::Force, "D3D12: Xbox One: no staging texture for a drawn upload, using a copy");
-			return false;
+			cemuLog_logOnce(LogType::Force, "D3D12: Xbox One: no staging texture for an upload, using a copy");
+			return nullptr;
 		}
 		if (m_drawUploadStaging.size() >= 32)
 		{
@@ -410,7 +406,8 @@ bool D3D12Renderer::UploadSliceWithDraw(LatteTextureD3D12* tex, sint32 mip, sint
 	UINT64 rowSize, totalBytes;
 	m_device->GetCopyableFootprints(&desc, 0, 1, 0, &layout, &numRows, &rowSize, &totalBytes);
 	D3D12UploadAllocation upload = AllocateUpload(totalBytes, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
-	for (uint32 row = 0; row < h; row++)
+	const uint32 copyRows = std::min<uint32>(rows, numRows);
+	for (uint32 row = 0; row < copyRows; row++)
 		memcpy(upload.cpuPtr + (size_t)row * layout.Footprint.RowPitch, data + (size_t)row * srcRowBytes, std::min<size_t>(srcRowBytes, (size_t)rowSize));
 	TransitionResource(staging.resource.Get(), staging.state, D3D12_RESOURCE_STATE_COPY_DEST);
 	FlushBarriers();
@@ -424,9 +421,51 @@ bool D3D12Renderer::UploadSliceWithDraw(LatteTextureD3D12* tex, sint32 mip, sint
 	D3D12_NoteCopy("staging upload", dst.pResource, 0, src.pResource, 0, &src.PlacedFootprint.Footprint);
 	m_cmdList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
 	D3D12_NoteCopyDone();
+	m_hasRecordedWork = true;
+	return &staging;
+}
+
+bool D3D12Renderer::UploadCompressedSlice(LatteTextureD3D12* tex, sint32 mip, sint32 slice, uint32 heightInBlocks, const uint8* data, uint32 srcRowBytes)
+{
+	const D3D12_RESOURCE_DESC& texDesc = tex->GetDesc();
+	// whole blocks: the copy below covers the subresource, whose smallest mips are stored as one 4x4 block too
+	const uint32 w = AlignUp<uint32>(std::max<uint32>(1, (uint32)(texDesc.Width >> mip)), 4);
+	const uint32 h = AlignUp<uint32>(std::max<uint32>(1, texDesc.Height >> mip), 4);
+	DrawUploadStaging* staging = FillUploadStaging(tex, w, h, heightInBlocks, data, srcRowBytes);
+	if (!staging)
+		return false;
+	TransitionResource(staging->resource.Get(), staging->state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	TransitionTexture(tex, mip, 1, slice, 1, D3D12_RESOURCE_STATE_COPY_DEST);
+	FlushBarriers();
+	D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
+	dst.pResource = tex->GetResource();
+	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	dst.SubresourceIndex = tex->GetSubresourceIndex(mip, slice);
+	src.pResource = staging->resource.Get();
+	src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	D3D12_NoteCopy("compressed slice", dst.pResource, dst.SubresourceIndex, src.pResource, 0, nullptr);
+	m_cmdList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+	D3D12_NoteCopyDone();
+	static uint32 s_logged = 0;
+	if (s_logged++ < 24)
+		cemuLog_log(LogType::Force, "D3D12: Xbox One: compressed upload copied, {:08x} {}x{}x{} fmt {:04x} mip {} slice {}", tex->physAddress, texDesc.Width, texDesc.Height,
+			texDesc.DepthOrArraySize, (uint32)tex->format, mip, slice);
+	return true;
+}
+
+bool D3D12Renderer::UploadSliceWithDraw(LatteTextureD3D12* tex, sint32 mip, sint32 slice, uint32 width, uint32 height, const uint8* data, uint32 srcRowBytes)
+{
+	const D3D12_RESOURCE_DESC& texDesc = tex->GetDesc();
+	const uint32 w = std::min<uint32>(width, std::max<uint32>(1, (uint32)(texDesc.Width >> mip)));
+	const uint32 h = std::min<uint32>(height, std::max<uint32>(1, texDesc.Height >> mip));
+	if (w == 0 || h == 0)
+		return false;
+	DrawUploadStaging* stagingPtr = FillUploadStaging(tex, w, h, h, data, srcRowBytes);
+	if (!stagingPtr)
+		return false;
+	DrawUploadStaging& staging = *stagingPtr;
 	TransitionResource(staging.resource.Get(), staging.state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 	FlushBarriers();
-	m_hasRecordedWork = true;
 	const bool drawn = RecordSurfaceCopyDraw(nullptr, 0, 0, 0, 0, tex, mip, slice, 0, 0, (sint32)w, (sint32)h, (sint32)w, (sint32)h, staging.resource.Get());
 	static uint32 s_logged = 0;
 	if (s_logged++ < 24)

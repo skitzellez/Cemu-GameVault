@@ -2105,6 +2105,12 @@ void D3D12Renderer::texture_loadSlice(LatteTexture* hostTexture, sint32 width, s
 			return;
 	}
 
+	if (m_isXboxOne && fmt.isCompressed && desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && desc.DepthOrArraySize > 1 && heightInBlocks != 0)
+	{
+		if (UploadCompressedSlice(tex, mipIndex, sliceIndex, heightInBlocks, (const uint8*)pixelData, compressedImageSize / heightInBlocks))
+			return;
+	}
+
 	TransitionTexture(tex, mipIndex, 1, is3D ? 0 : sliceIndex, 1, D3D12_RESOURCE_STATE_COPY_DEST);
 	FlushBarriers();
 

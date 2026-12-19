@@ -88,7 +88,8 @@ LatteTextureD3D12::LatteTextureD3D12(D3D12Renderer* renderer, Latte::E_DIM dim, 
 	// #677: buffer copies place array slices above 0 of block compressed textures wrongly on Xbox, CPU writes place them
 	// correctly (GitHub #9/#12 broken letters: fonts are BC4 arrays). Adapted from danprice142/Cemu-UWP (MPL-2.0).
 	// bc_array_gpu_copy in magnesis_ab.txt keeps the copies, for comparing on Xbox
-	if (m_formatInfo.isCompressed && renderer->IsUma() && m_desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && m_desc.DepthOrArraySize > 1 && m_desc.Flags == D3D12_RESOURCE_FLAG_NONE && !D3D12_AbToggle("bc_array_gpu_copy"))
+	if (m_formatInfo.isCompressed && renderer->IsUma() && m_desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && m_desc.DepthOrArraySize > 1 && m_desc.Flags == D3D12_RESOURCE_FLAG_NONE && !D3D12_AbToggle("bc_array_gpu_copy") &&
+		!renderer->IsXboxOne()) // there WriteToSubresource fails or crashes (Mario Kart 8), see UploadCompressedSlice
 	{
 		D3D12_HEAP_PROPERTIES cpuHeap{};
 		cpuHeap.Type = D3D12_HEAP_TYPE_CUSTOM;
