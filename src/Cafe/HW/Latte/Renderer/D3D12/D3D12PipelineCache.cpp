@@ -433,6 +433,7 @@ struct D3D12PipelineCompileJob
 	std::shared_ptr<D3D12PipelineDiskCache> diskCache;
 	std::shared_ptr<std::atomic<uint32>> finishedCounter; // incremented when the job is done (pipeline preloading)
 	bool countAsNew = false; // a draw needs it: show it in the "Compiled N new pipelines" overlay unless it was cached
+	uint32 testDelayMs = 0; // xbox_one_slow_driver
 	ShaderRef vsRef, gsRef, psRef;
 	ComPtr<ID3D12Device> device;
 	ComPtr<ID3D12RootSignature> rootSignature;
@@ -444,6 +445,8 @@ struct D3D12PipelineCompileJob
 
 	void Run()
 	{
+		if (testDelayMs)
+			std::this_thread::sleep_for(std::chrono::milliseconds(testDelayMs));
 		auto toBytecode = [](const std::vector<uint8>& v) { return v.empty() ? D3D12_SHADER_BYTECODE{} : D3D12_SHADER_BYTECODE{ v.data(), v.size() }; };
 		desc.pRootSignature = rootSignature.Get();
 		desc.InputLayout.pInputElementDescs = inputElements.data();
@@ -1716,6 +1719,7 @@ D3D12PipelineInfo* D3D12PipelineCache::GetOrCreate(const LatteFetchShader* fetch
 		// after a while so a pathological compile (minutes on Intel) can't freeze the game.
 		// The waits share a budget of 2 s per 4 s: the Xbox's driver takes ~2.5 s per pipeline, and with many new ones
 		// (a graphic pack, a game update) each draw waiting 2 s froze the game for minutes
+		job->testDelayMs = IsLikelyOneOffTarget(fbo) && D3D12_AbToggle("xbox_one_slow_driver") ? 2500 : 0;
 		m_compileQueue->Push(std::move(job), true);
 		const auto now = std::chrono::steady_clock::now();
 		if (now - m_waitWindowStart >= std::chrono::seconds(4))
@@ -1744,7 +1748,19 @@ D3D12PipelineInfo* D3D12PipelineCache::GetOrCreate(const LatteFetchShader* fetch
 		// draws counted by an occlusion query wait outside the budget too, a skipped one reads as hidden
 		if (LatteQuery_IsOcclusionQueryActive())
 			timeout = std::max(timeout, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::seconds(10)));
+		// Xbox One: its driver takes longer than the whole 2 s budget for one pipeline. Mario Kart 8 draws the 8x8x8 colour
+		// table of a race once: 2474 ms, skipped, and everything 3D stayed black. Each pipeline is waited for only once
+		const bool longWait = m_renderer->IsXboxOne() && IsLikelyOneOffTarget(fbo) && !D3D12_AbToggle("xbox_one_short_wait");
+		if (longWait)
+			timeout = std::max(timeout, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::seconds(30)));
 		const bool ready = m_compileQueue->WaitForReady(result, timeout);
+		if (longWait)
+		{
+			const auto waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - now).count();
+			static uint32 s_longWaitLogs = 0;
+			if (waitedMs >= 500 && s_longWaitLogs++ < 100)
+				cemuLog_log(LogType::Force, "D3D12: Xbox One: waited {} ms for a one-time draw ({}x{}, ps {:016x}), {}", waitedMs, fbo ? fbo->m_size.x : 0, fbo ? fbo->m_size.y : 0, pixelShader ? pixelShader->baseHash : 0, ready ? "drawn" : "gave up");
+		}
 		m_waitedInWindow += std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - now);
 		if (!ready)
 		{

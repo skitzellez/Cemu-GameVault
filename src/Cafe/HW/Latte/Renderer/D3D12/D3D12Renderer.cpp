@@ -1463,6 +1463,8 @@ namespace
 		{ "local_array_selftest", nullptr }, // #877: runs the PS local-array self-test at renderer startup (was always on)
 		{ "xbox_one_paths", nullptr }, // the Xbox One code paths (FXC, no buffer copies into depth) on a Series console
 		{ "xbox_one_upload_stress", nullptr }, // repeats every drawn upload 1000 times, like a big level load
+		{ "xbox_one_slow_driver", nullptr }, // one-time draws: 2.5 s per pipeline, like the Xbox One driver
+		{ "xbox_one_short_wait", nullptr }, // with the above: skips those draws again
 		{ "xbox_one_upload_noflush", nullptr }, // with the above: shows the crash the flush in FillUploadStaging prevents
 	};
 	std::mutex s_abMutex;
