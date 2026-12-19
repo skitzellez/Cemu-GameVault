@@ -366,6 +366,14 @@ bool D3D12Renderer::RecordSurfaceCopyDraw(LatteTextureD3D12* srcTex, sint32 srcM
 
 D3D12Renderer::DrawUploadStaging* D3D12Renderer::FillUploadStaging(LatteTextureD3D12* tex, uint32 w, uint32 h, uint32 rows, const uint8* data, uint32 srcRowBytes)
 {
+	// a level load uploads thousands of subresources without a draw in between, so draw_endSequence never submits. Each drawn
+	// upload takes a descriptor table: one command list used up the whole heap (Mario Kart 8, loading a course)
+	if ((m_stagingUploadsInCommandList >= 256 || m_uploadRing->GetRecordingOverflowBytes() >= 16 * 1024 * 1024) && !D3D12_AbToggle("xbox_one_upload_noflush"))
+	{
+		cemuLog_logOnce(LogType::Force, "D3D12: Xbox One: long run of uploads, submitted in parts");
+		SubmitCommandList(false);
+	}
+	m_stagingUploadsInCommandList++;
 	const D3D12_RESOURCE_DESC& texDesc = tex->GetDesc();
 	auto it = std::find_if(m_drawUploadStaging.begin(), m_drawUploadStaging.end(), [&](const DrawUploadStaging& s) { return s.format == texDesc.Format && s.width == w && s.height == h; });
 	if (it == m_drawUploadStaging.end())

@@ -152,6 +152,7 @@ public:
 		uint32 width, height;
 	};
 	std::vector<DrawUploadStaging> m_drawUploadStaging; // most recently used last
+	uint32 m_stagingUploadsInCommandList = 0;
 	// a w x h staging texture of tex's format filled with data, nullptr if it can't be created. Valid until the next call
 	DrawUploadStaging* FillUploadStaging(LatteTextureD3D12* tex, uint32 w, uint32 h, uint32 rows, const uint8* data, uint32 srcRowBytes);
 

@@ -447,6 +447,7 @@ void D3D12Renderer::ResetCommandList()
 	if (m_dredEnabled) // identifies the command list in the device removed diagnostics
 		D3D12_SetDebugName(m_cmdList.Get(), fmt::format("Cemu submission #{}", m_lastSubmittedFenceValue + 1));
 	m_drawsInCommandList = 0;
+	m_stagingUploadsInCommandList = 0;
 	m_submitThreshold = kDrawsPerSubmission;
 	m_hasRecordedWork = false;
 	InvalidateDrawState();
@@ -1461,6 +1462,8 @@ namespace
 		{ "pressure_idle_3", nullptr }, // #846: soft memory pressure releases textures idle for 3 frames again (not 10 s)
 		{ "local_array_selftest", nullptr }, // #877: runs the PS local-array self-test at renderer startup (was always on)
 		{ "xbox_one_paths", nullptr }, // the Xbox One code paths (FXC, no buffer copies into depth) on a Series console
+		{ "xbox_one_upload_stress", nullptr }, // repeats every drawn upload 1000 times, like a big level load
+		{ "xbox_one_upload_noflush", nullptr }, // with the above: shows the crash the flush in FillUploadStaging prevents
 	};
 	std::mutex s_abMutex;
 	std::atomic<bool> s_abLoaded{ false };
@@ -2101,6 +2104,12 @@ void D3D12Renderer::texture_loadSlice(LatteTexture* hostTexture, sint32 width, s
 	if (m_isXboxOne && desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && (desc.DepthOrArraySize > 1 || desc.MipLevels > 1) &&
 		(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) && !fmt.isInteger && !fmt.isCompressed && heightInBlocks != 0)
 	{
+		// test: the same upload many times over, like a level load with thousands of textures
+		if (D3D12_AbToggle("xbox_one_upload_stress"))
+		{
+			for (uint32 i = 0; i < 1000; i++)
+				UploadSliceWithDraw(tex, mipIndex, sliceIndex, widthInBlocks, heightInBlocks, (const uint8*)pixelData, compressedImageSize / heightInBlocks);
+		}
 		if (UploadSliceWithDraw(tex, mipIndex, sliceIndex, widthInBlocks, heightInBlocks, (const uint8*)pixelData, compressedImageSize / heightInBlocks))
 			return;
 	}
