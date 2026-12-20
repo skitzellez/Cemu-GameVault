@@ -565,6 +565,19 @@ bool TitleInfo::ParseXmlInfo()
 
 	Unmount(mountPath);
 
+	// Cemu for Game Vault: the update's files copied over the game in one folder (reports 12-20: Breath of the Wild on
+	// 5 consoles). code/app.xml is then the update's (0005000E...) while meta/meta.xml is still the game's (00050000...).
+	// Everything is in the folder, but the title counted as an update without its base and did not start. An update on
+	// its own has the update's ID in both files and stays one
+	if (m_parsedMetaXml && m_parsedAppXml && (m_parsedAppXml->title_id >> 32) == 0x0005000E &&
+		(m_parsedMetaXml->m_title_id >> 32) == 0x00050000 &&
+		(uint32)m_parsedAppXml->title_id == (uint32)m_parsedMetaXml->m_title_id)
+	{
+		cemuLog_log(LogType::Force, "Title {:016x}: the update is merged into the game's folder, taken as the game (v{})", m_parsedMetaXml->m_title_id, m_parsedAppXml->title_version);
+		m_parsedAppXml->title_id = m_parsedMetaXml->m_title_id;
+		m_parsedAppXml->app_type = 0x80000000; // a game's
+	}
+
 	// some system titles dont have a meta.xml file
 	bool allowMissingMetaXml = false;
 	if(m_parsedAppXml && this->IsSystemDataTitle())

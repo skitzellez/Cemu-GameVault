@@ -683,6 +683,8 @@ set_property(TARGET CemuCafe PROPERTY MSVC_RUNTIME_LIBRARY "${CEMU_MSVC_RUNTIME}
 cemu_use_precompiled_header(CemuCafe)
 # Game Vault: built on its own (its debug info and the shared header's broke the link)
 set_source_files_properties(HW/Latte/Core/GvHitchWatch.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set_source_files_properties(TitleList/TitleInfo.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set_property(SOURCE TitleList/TitleInfo.cpp APPEND PROPERTY COMPILE_OPTIONS "/GL-" "/FICommon/precompiled.h")
 
 if (ENABLE_LIBUSB)
   target_sources(CemuCafe PRIVATE
