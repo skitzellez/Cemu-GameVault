@@ -1466,6 +1466,9 @@ namespace
 		{ "xbox_one_slow_driver", nullptr }, // one-time draws: 2.5 s per pipeline, like the Xbox One driver
 		{ "xbox_one_short_wait", nullptr }, // with the above: skips those draws again
 		{ "xbox_one_upload_noflush", nullptr }, // with the above: shows the crash the flush in FillUploadStaging prevents
+		{ "xbox_one_cpu", nullptr }, // a Series console as slow as an Xbox One, see D3D12_StartXboxOneCpu
+		{ "xbox_one_quick_start", nullptr }, // Xbox One: creates most pipelines in the background again
+		{ "xbox_one_wait_all", nullptr }, // the render thread waits for small shadow maps and stream-out (particles) again
 	};
 	std::mutex s_abMutex;
 	std::atomic<bool> s_abLoaded{ false };
@@ -1515,6 +1518,67 @@ namespace
 	}
 }
 
+// Test switch xbox_one_cpu: takes a share of every core away with top priority threads, so a Series console runs at about
+// an Xbox One's speed. <user>/xbox_one_cpu.txt: "<percent taken> <driver factor>", the second one makes every pipeline the
+// driver really compiles take that many times longer (also as CPU time, like the real driver)
+static std::atomic<float> s_testDriverFactor{ 1.0f };
+float D3D12_TestDriverFactor() { return s_testDriverFactor; }
+
+void D3D12_StartXboxOneCpu()
+{
+	static std::atomic_bool s_started{ false };
+	if (!D3D12_AbToggle("xbox_one_cpu") || s_started.exchange(true))
+		return;
+	int percent = 60;
+	float factor = 1.0f;
+	std::ifstream(ActiveSettings::GetUserDataPath("xbox_one_cpu.txt")) >> percent >> factor;
+	percent = std::clamp(percent, 0, 90);
+	s_testDriverFactor = std::clamp(factor, 1.0f, 30.0f);
+	ULONG size = 0;
+	GetSystemCpuSetInformation(nullptr, 0, &size, GetCurrentProcess(), 0);
+	std::vector<uint8> info(size);
+	uint32 cores = 0;
+	if (size && GetSystemCpuSetInformation((PSYSTEM_CPU_SET_INFORMATION)info.data(), size, &size, GetCurrentProcess(), 0))
+	{
+		for (ULONG pos = 0; pos < size;)
+		{
+			auto* set = (PSYSTEM_CPU_SET_INFORMATION)(info.data() + pos);
+			pos += set->Size;
+			if (set->Type != CpuSetInformation)
+				continue;
+			const ULONG id = set->CpuSet.Id;
+			cores++;
+			std::thread([id, percent]() {
+				SetThreadSelectedCpuSets(GetCurrentThread(), &id, 1);
+				SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+				HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+				using clock = std::chrono::steady_clock;
+				constexpr double kPeriodUs = 4000.0;
+				// the debt keeps the share right when a wait lasts longer than asked
+				double debtUs = 0;
+				auto last = clock::now();
+				while (true)
+				{
+					const auto now = clock::now();
+					debtUs = std::min(debtUs + std::chrono::duration<double, std::micro>(now - last).count() * percent / 100.0, kPeriodUs * 4);
+					last = now;
+					const auto end = now + std::chrono::microseconds((sint64)debtUs);
+					while (clock::now() < end)
+						_mm_pause();
+					debtUs = 0;
+					LARGE_INTEGER due;
+					due.QuadPart = -(LONGLONG)(kPeriodUs * (100 - percent) / 100.0 * 10.0);
+					if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+						WaitForSingleObject(timer, INFINITE);
+					else
+						Sleep(1);
+				}
+			}).detach();
+		}
+	}
+	cemuLog_log(LogType::Force, "Test: Xbox One speed, {}% of {} cores taken, driver x{}", percent, cores, s_testDriverFactor.load());
+}
+
 bool D3D12_AbToggle(const char* name)
 {
 	if (!s_abLoaded)
@@ -1553,6 +1617,7 @@ void D3D12_AbTitleStart()
 	_AbLoad();
 	const std::string names = D3D12_AbToggleNames(" ");
 	cemuLog_log(LogType::Force, "Magnesis A/B: {}", names.empty() ? "none (baseline)" : names);
+	D3D12_StartXboxOneCpu();
 #ifdef CEMU_UWP
 	cemuLog_log(LogType::Force, "Magnesis A/B: relgpr_selects {}", D3D12_AbToggle("relgpr_off") ? "off (relgpr_off)" : "on (default)");
 #endif

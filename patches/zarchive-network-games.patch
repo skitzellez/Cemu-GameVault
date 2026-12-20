@@ -1,0 +1,48 @@
+diff --git a/src/zarchivereader.cpp b/src/zarchivereader.cpp
+index 127b58c..c264cf9 100644
+--- a/src/zarchivereader.cpp
++++ b/src/zarchivereader.cpp
+@@ -6,6 +6,15 @@
+ #include <zstd.h>
+ #include <cassert>
+ 
++// Game Vault: an archive that is not on the disk (a game on a PC's shared folder). The opener returns a new stream buffer
++// for the paths it knows, nullptr for others. Each reader keeps its buffer until the app ends
++static std::streambuf* (*s_opener)(const std::filesystem::path& path) = nullptr;
++
++void ZArchive_SetOpener(std::streambuf* (*opener)(const std::filesystem::path& path))
++{
++	s_opener = opener;
++}
++
+ static uint64_t _ifstream_getFileSize(std::ifstream& file)
+ {
+ 	file.seekg(0, std::ios_base::end);
+@@ -29,9 +38,15 @@ static uint64_t _getValidElementCount(uint64_t size, uint64_t elementSize)
+ ZArchiveReader* ZArchiveReader::OpenFromFile(const std::filesystem::path& path)
+ {
+ 	std::ifstream file;
+-	file.open(path, std::ios_base::in | std::ios_base::binary);
+-	if (!file.is_open())
+-		return nullptr;
++	std::streambuf* netFile = s_opener ? s_opener(path) : nullptr;
++	if (netFile)
++		static_cast<std::ios&>(file).rdbuf(netFile); // also clears the error state
++	else
++	{
++		file.open(path, std::ios_base::in | std::ios_base::binary);
++		if (!file.is_open())
++			return nullptr;
++	}
+ 	uint64_t fileSize = _ifstream_getFileSize(file);
+ 	if (fileSize <= sizeof(_ZARCHIVE::Footer))
+ 		return nullptr;
+@@ -87,6 +102,8 @@ ZArchiveReader* ZArchiveReader::OpenFromFile(const std::filesystem::path& path)
+ 	// todo
+ 
+ 	ZArchiveReader* cfs = new ZArchiveReader(std::move(file), std::move(offsetRecords), std::move(nameTable), std::move(fileTree), footer.sectionCompressedData.offset, footer.sectionCompressedData.size);
++	if (netFile)
++		static_cast<std::ios&>(cfs->m_file).rdbuf(netFile); // moving the stream doesn't take the buffer along
+ 	return cfs;
+ }
+ 

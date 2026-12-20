@@ -5,6 +5,7 @@
 // from the view's Run() loop, swallow the back button so B doesn't suspend the app on Xbox, query the HDMI mode on Xbox
 // so rendering happens at the TV's real resolution, and save state when the app is suspended.
 
+#include "UwpNetGame.h"
 #include "config/ActiveSettings.h"
 #include "Common/precompiled.h" // this file is built without the shared PCH (C++/WinRT)
 
@@ -17,6 +18,9 @@
 #include "util/helpers/helpers.h"
 #include "Cafe/HW/Latte/Renderer/DisplayInfo.h"
 
+#include <string>
+#include <vector>
+#include <fstream>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.ApplicationModel.Activation.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
@@ -184,6 +188,22 @@ namespace
 
 	std::string s_gameVaultLinkError; // Game Vault's start link named a game that can't be opened
 
+	// Test app: LocalState/test_net_game.txt (one line, smb://server/share/path) starts that game without Game Vault,
+	// with the sign-in in test_net_cred.txt, which is wiped and deleted as it is read. For consoles without room for a copy
+	fs::path _TestNetGame(const fs::path& folder)
+	{
+		std::error_code ec;
+		const fs::path cred = folder / "test_net_cred.txt";
+		if (!fs::exists(cred, ec))
+			return {};
+		std::string url;
+		std::ifstream in(folder / "test_net_game.txt");
+		std::getline(in, url);
+		while (!url.empty() && (url.back() == '\r' || url.back() == ' '))
+			url.pop_back();
+		return CemuUwp::NetGame::Open(url, cred.wstring());
+	}
+
 	fs::path _LaunchPathFromProtocol(const IActivatedEventArgs& args)
 	{
 		// cemu:?path=<game> (or cmd=<game>, the convention used by Xbox frontends for Dolphin/RetroArch)
@@ -301,6 +321,8 @@ namespace
 				options.launchPath = s_activationLaunchPath;
 			else if (auto loadFile = LaunchSettings::GetLoadFile())
 				options.launchPath = *loadFile;
+			else if (fs::path netGame = _TestNetGame(options.userDataPath); !netGame.empty())
+				options.launchPath = netGame;
 
 			_NotifySize();
 			std::string error;

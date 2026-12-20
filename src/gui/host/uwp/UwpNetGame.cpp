@@ -34,6 +34,8 @@
 #include "Cafe/Filesystem/FST/KeyCache.h"
 #include "util/helpers/helpers.h"
 
+void ZArchive_SetOpener(std::streambuf* (*opener)(const std::filesystem::path& path)); // dependencies/ZArchive
+
 namespace CemuUwp::NetGame
 {
 namespace
@@ -468,6 +470,45 @@ namespace
 	}
 }
 
+namespace
+{
+	// reads a game on the network for ZArchive, which only knows standard streams
+	class SmbStreamBuf : public std::streambuf
+	{
+	  public:
+		explicit SmbStreamBuf(std::shared_ptr<SmbFile> file) : m_file(std::move(file)) {}
+
+	  protected:
+		std::streamsize xsgetn(char* out, std::streamsize count) override
+		{
+			const uint64_t size = m_file->Size();
+			const uint64_t n = m_pos >= size ? 0 : std::min<uint64_t>((uint64_t)count, size - m_pos);
+			if (n == 0 || !m_file->Read(m_pos, out, (size_t)n))
+				return 0;
+			m_pos += n;
+			return (std::streamsize)n;
+		}
+		pos_type seekoff(off_type off, std::ios_base::seekdir dir, std::ios_base::openmode) override
+		{
+			const uint64_t base = dir == std::ios_base::beg ? 0 : dir == std::ios_base::cur ? m_pos : m_file->Size();
+			m_pos = base + off;
+			return pos_type((off_type)m_pos);
+		}
+		pos_type seekpos(pos_type pos, std::ios_base::openmode) override
+		{
+			m_pos = (uint64_t)(off_type)pos;
+			return pos;
+		}
+
+	  private:
+		std::shared_ptr<SmbFile> m_file;
+		uint64_t m_pos = 0;
+	};
+
+	std::shared_ptr<SmbFile> s_archive;
+	std::filesystem::path s_archivePath;
+}
+
 std::string LastError()
 {
 	return s_lastError;
@@ -512,6 +553,14 @@ std::filesystem::path Open(const std::string& url, const std::wstring& credFile)
 	std::string name = path.substr(path.find_last_of('\\') + 1);
 	std::filesystem::path standIn = std::filesystem::path(L"N:\\Game Vault network") / Wide(name);
 	FileStream::RegisterNetFile(standIn, game);
+	// .wua archives are opened by ZArchive, not by FileStream
+	s_archive = game;
+	s_archivePath = standIn;
+	ZArchive_SetOpener([](const std::filesystem::path& path) -> std::streambuf* {
+		if (path.filename() != s_archivePath.filename() || !FileStream::IsNetFile(path))
+			return nullptr;
+		return new SmbStreamBuf(s_archive);
+	});
 	// a keys.txt kept with the games: in the game's folder or a folder above it on the share, read in as a stand-in
 	// file with its own name (one per folder, so another game's folder is read too)
 	Cred listCred = keyCred;

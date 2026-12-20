@@ -10,7 +10,7 @@
   <Identity
     Name="GamerDad.CemuXboxOneTest"
     Publisher="CN=GamerDad"
-    Version="0.2.7.154" />
+    Version="0.2.7.163" />
 
   <mp:PhoneIdentity PhoneProductId="5b0c1f5e-3a0e-4d0c-9f0b-6a5d1c7e2b41" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 

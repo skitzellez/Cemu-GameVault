@@ -1,4 +1,5 @@
 #include "Cafe/HW/Latte/Renderer/D3D12/D3D12PipelineCache.h"
+#include "Cafe/HW/Latte/Core/LattePerformanceMonitor.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/D3D12Renderer.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/D3D12Format.h"
 #include "Cafe/HW/Latte/Renderer/D3D12/CachedFBOD3D12.h"
@@ -454,7 +455,15 @@ struct D3D12PipelineCompileJob
 		desc.VS = toBytecode(vsBytecode);
 		desc.GS = toBytecode(gsBytecode);
 		desc.PS = toBytecode(psBytecode);
+		const auto testStart = std::chrono::steady_clock::now();
 		CreatePipeline();
+		if (const float factor = D3D12_TestDriverFactor(); factor > 1.0f)
+		{
+			const auto took = std::chrono::steady_clock::now() - testStart;
+			if (took >= std::chrono::milliseconds(8)) // not from the driver's cache
+				for (const auto end = testStart + std::chrono::duration_cast<std::chrono::steady_clock::duration>(took * factor); std::chrono::steady_clock::now() < end;)
+					_mm_pause();
+		}
 		info->isReady.store(true, std::memory_order_release);
 		if (finishedCounter)
 			++*finishedCounter;
@@ -1567,9 +1576,14 @@ static bool IsLikelyOneOffTarget(CachedFBOD3D12* fbo)
 	if (LatteQuery_IsOcclusionQueryActive())
 		return true;
 	// stream-out writes vertex data the game reads back (particles, skinning): a skipped draw loses it (#573)
+	// Xbox One: not for shadow maps and particles. Mario Kart 8 starts a race with many new 256x256 shadow map shaders at
+	// 1-3 s each and has particle shaders of 4-10 s: waiting for them froze the race, skipped they appear a little later
+	const bool dontWait = D3D12Renderer::GetInstance()->IsXboxOne() && !D3D12_AbToggle("xbox_one_wait_all");
 	if (LatteGPUState.contextRegister[mmVGT_STRMOUT_EN] != 0)
-		return true;
+		return !dontWait;
 	if (!fbo)
+		return false;
+	if (dontWait && std::none_of(std::begin(fbo->colorBuffer), std::end(fbo->colorBuffer), [](auto& color) { return color.texture != nullptr; }))
 		return false;
 	if ((sint64)fbo->m_size.x * fbo->m_size.y <= 256 * 256)
 		return true;
@@ -1676,7 +1690,19 @@ D3D12PipelineInfo* D3D12PipelineCache::GetOrCreate(const LatteFetchShader* fetch
 		// FXC/DXC are slow for large shaders but never pathological, and the bytecode cache makes later runs instant
 		auto* s = shader ? static_cast<RendererShaderD3D12*>(shader->shader) : nullptr;
 		if (s)
+		{
+			const auto waitStart = std::chrono::steady_clock::now();
 			s->PreponeCompilation(true);
+			const uint64 waitUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - waitStart).count();
+			g_frameStall.shaderWaitUs += waitUs;
+			static uint32 s_shaderWaitLogs = 0;
+			if (waitUs >= 50000 && s_shaderWaitLogs++ < 200)
+				cemuLog_log(LogType::Force, "D3D12: draw waited {} ms for shader {:016x}_{:016x} ({}), target {}x{}, {} colour buffer(s){}{}", waitUs / 1000, shader->baseHash, shader->auxHash,
+					shader == pixelShader ? "ps" : shader == vertexShader ? "vs" : "gs", fbo ? fbo->m_size.x : 0, fbo ? fbo->m_size.y : 0,
+					fbo ? std::count_if(std::begin(fbo->colorBuffer), std::end(fbo->colorBuffer), [](auto& c) { return c.texture != nullptr; }) : 0,
+					LatteQuery_IsOcclusionQueryActive() ? ", occlusion query" : "", LatteGPUState.contextRegister[mmVGT_STRMOUT_EN] != 0 ? ", stream-out" : "");
+			g_frameStall.shaderWaits++;
+		}
 	}
 
 	OpenDiskCaches(CafeSystem::GetForegroundTitleId());
@@ -1754,6 +1780,8 @@ D3D12PipelineInfo* D3D12PipelineCache::GetOrCreate(const LatteFetchShader* fetch
 		if (longWait)
 			timeout = std::max(timeout, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::seconds(30)));
 		const bool ready = m_compileQueue->WaitForReady(result, timeout);
+		g_frameStall.pipelineWaitUs += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - now).count();
+		g_frameStall.pipelineWaits++;
 		if (longWait)
 		{
 			const auto waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - now).count();

@@ -159,3 +159,11 @@ void LattePerformanceMonitor_titleStarted(); // #922
 
 #define beginPerfMonProfiling(__obj) if( THasProfiling ) __obj.beginMeasuring()
 #define endPerfMonProfiling(__obj) if( THasProfiling ) __obj.endMeasuring()
+
+// render thread work of the current frame that the timers above don't cover (logged for long frames)
+struct FrameStallStats
+{
+	uint64 texCreateUs, texDecodeUs, texUploadUs, texBytes, shaderWaitUs, pipelineWaitUs;
+	uint32 texSlices, shaderWaits, pipelineWaits;
+};
+extern FrameStallStats g_frameStall;

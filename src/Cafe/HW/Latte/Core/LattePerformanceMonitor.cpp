@@ -104,6 +104,7 @@ namespace
 
 performanceMonitor_t performanceMonitor{};
 std::atomic<uint64> g_pipelineDriverCreateMs{ 0 }; // D3D12 pipelines created by the driver since the last frame, in ms
+FrameStallStats g_frameStall{};
 
 sint64 LattePerformanceMonitor_msSinceLastFrame()
 {
@@ -149,6 +150,8 @@ void LattePerformanceMonitor_frameEnd()
 		static std::once_flag s_watchStarted;
 		std::call_once(s_watchStarted, [] { std::thread(FreezeWatchThread).detach(); });
 		const uint64 pipelineDriverMs = g_pipelineDriverCreateMs.exchange(0); // on the compile threads, summed
+		const FrameStallStats stall = g_frameStall;
+		g_frameStall = {};
 		if (frameMs >= 100 && frameMs < 10000) // longer gaps are pauses and loading, not stutter
 		{
 			auto ms = [](LattePerfStatTimer& t) { return (double)PPCTimer_tscToMicroseconds(t.getPreviousFrameValue()) / 1000.0; };
@@ -161,6 +164,10 @@ void LattePerformanceMonitor_frameEnd()
 			}
 			else
 				s_stuttersSinceSummary++;
+			static uint32 s_stallLogs = 0;
+			if (frameMs >= 400 && s_stallLogs++ < 100)
+				cemuLog_log(LogType::Force, "Stall parts of {} ms: {} texture slices (create {} ms, decode {} ms, upload {} ms, {} MB), shader compile wait {} ms ({}), pipeline wait {} ms ({})",
+					frameMs, stall.texSlices, stall.texCreateUs / 1000, stall.texDecodeUs / 1000, stall.texUploadUs / 1000, stall.texBytes >> 20, stall.shaderWaitUs / 1000, stall.shaderWaits, stall.pipelineWaitUs / 1000, stall.pipelineWaits);
 		}
 		if (s_stuttersSinceSummary && now - s_lastSummary >= std::chrono::seconds(60))
 		{

@@ -164,6 +164,8 @@ bool D3D12_UserDataFileExists(const char* fileName);
 // #449 Magnesis A/B build switches (relgpr_selects, dxc_o3, probe_depth, query_sync, flip_pacing, feedback_copy): a
 // word in <user>/magnesis_ab.txt or a file <user>/<word>.txt. Read once per title boot (D3D12Renderer.cpp)
 bool D3D12_AbToggle(const char* name);
+void D3D12_StartXboxOneCpu();
+float D3D12_TestDriverFactor();
 std::string D3D12_AbToggleNames(const char* separator); // active switches, empty for none
 void D3D12_AbTitleStart(); // re-reads the switches and logs 'Magnesis A/B: ...'
 void D3D12_AbTitleStop(); // copies log.txt to <user>/ablogs/log_<HHMMSS>_<switches>.txt

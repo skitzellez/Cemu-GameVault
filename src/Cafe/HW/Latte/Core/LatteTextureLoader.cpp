@@ -1,4 +1,5 @@
 #include "Cafe/HW/Latte/Core/LatteTextureLoader.h"
+#include "Cafe/HW/Latte/Core/LattePerformanceMonitor.h"
 #include "Cafe/HW/Latte/Renderer/Renderer.h"
 #include "Cafe/HW/Latte/LatteAddrLib/LatteAddrLib.h"
 #include "config/ActiveSettings.h"
@@ -622,7 +623,9 @@ void LatteTextureLoader_UpdateTextureSliceData(LatteTexture* tex, uint32 sliceIn
 
 	if (tex->isDataDefined == false)
 	{
+		const auto createStart = std::chrono::steady_clock::now();
 		tex->AllocateOnHost();
+		g_frameStall.texCreateUs += _ElapsedUs(createStart);
 		tex->isDataDefined = true;
 		// if decoder is not set then clear texture
 		// on Vulkan this is used to make sure the texture is no longer in UNDEFINED layout
@@ -698,7 +701,9 @@ void LatteTextureLoader_UpdateTextureSliceData(LatteTexture* tex, uint32 sliceIn
 	{
 		const auto decodeStart = std::chrono::steady_clock::now();
 		texDecoder->decode(&textureLoader, pixelData);
-		g_textureReloadDecodeUs += _ElapsedUs(decodeStart);
+		const uint64 decodeUs = _ElapsedUs(decodeStart);
+		g_textureReloadDecodeUs += decodeUs;
+		g_frameStall.texDecodeUs += decodeUs;
 	}
 #ifdef BENCHMARK_TEXTURE_DECODING
 	QueryPerformanceCounter(&benchmark_end);
@@ -737,7 +742,11 @@ void LatteTextureLoader_UpdateTextureSliceData(LatteTexture* tex, uint32 sliceIn
 	//debug_printf("[Load Slice] Addr: %08x MIP: %02d Slice: %02d Res %04x/%04x Texel Res %04x/%04x Fmt %04x Tm %d\n", textureLoader.physAddress, mipIndex, sliceIndex, textureLoader.width, textureLoader.height, textureLoader.texelCountX, textureLoader.texelCountY, (int)format, tileMode);
 	const auto uploadStart = std::chrono::steady_clock::now();
 	LatteTextureLoader_loadTextureDataIntoSlice(tex, textureLoader.width, textureLoader.height, depth, mipLevels, pixelData, sliceIndex, mipIndex, imageSize);
-	g_textureReloadUploadUs += _ElapsedUs(uploadStart);
+	const uint64 uploadUs = _ElapsedUs(uploadStart);
+	g_textureReloadUploadUs += uploadUs;
+	g_frameStall.texUploadUs += uploadUs;
+	g_frameStall.texBytes += imageSize;
+	g_frameStall.texSlices++;
 	// write texture dump
 	if (textureLoader.dump)
 	{

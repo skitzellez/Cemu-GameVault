@@ -751,7 +751,10 @@ void LatteShaderCache_LoadPipelineCache(uint64 cacheTitleId)
 	// D3D12 quick start (Settings → "in the background"): the loading screen only creates the startup set, the rest is
 	// created while the game runs (D3D12PipelineCache::TickBackgroundPreload)
 #ifdef ENABLE_D3D12
-	const bool quickStart = g_renderer->GetType() == RendererAPI::D3D12 && GetConfig().precompile_in_background.GetValue();
+	// Xbox One: its driver needs up to seconds per new pipeline, in the background that takes the CPU from the race. All of
+	// them are created on the loading screen: long once, later starts get them from the driver's cache
+	const bool quickStart = g_renderer->GetType() == RendererAPI::D3D12 && GetConfig().precompile_in_background.GetValue() &&
+		(!D3D12Renderer::GetInstance()->IsXboxOne() || D3D12_AbToggle("xbox_one_quick_start"));
 #endif
 	// opening the pipeline caches takes seconds (D3D12 on a PC: the driver's pipeline library), show the bar meanwhile
 	g_shaderCacheLoaderState.pipelineFileCount = 0;
