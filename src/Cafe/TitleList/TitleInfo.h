@@ -202,6 +202,7 @@ public:
 	bool IsMounted() const { return !m_mountpoints.empty(); }
 
 	bool ParseXmlInfo();
+	void TakeUpdateAsGame(); // an update pasted over its game in one folder: this one title is the whole game
 	bool HasValidXmlInfo() const { return m_parsedMetaXml && m_parsedAppXml && m_parsedCosXml; };
 
 	bool IsEqualByLocation(const TitleInfo& rhs) const
@@ -258,6 +259,7 @@ private:
 		m_fullPath = other.m_fullPath;
 		m_subPath = other.m_subPath;
 		m_hasParsedXmlFiles = other.m_hasParsedXmlFiles;
+		m_takenAsGame = other.m_takenAsGame;
 		m_parsedMetaXml = nullptr;
 		m_parsedAppXml = nullptr;
 
@@ -294,6 +296,7 @@ private:
 	class WUHBReader* m_wuhbreader{};
 	// xml info
 	bool m_hasParsedXmlFiles{ false };
+	bool m_takenAsGame{ false };
 	ParsedMetaXml* m_parsedMetaXml{};
 	ParsedAppXml* m_parsedAppXml{};
 	ParsedCosXml* m_parsedCosXml{};

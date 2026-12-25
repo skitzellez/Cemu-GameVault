@@ -34,6 +34,13 @@ public:
 			m_update = titleInfo;
 	}
 
+	void UseUpdateAsBase() // no base anywhere, but the update's folder holds the whole game
+	{
+		m_base = m_update;
+		m_base.TakeUpdateAsGame();
+		m_update = TitleInfo();
+	}
+
 	bool HasUpdate() const
 	{
 		return m_update.IsValid();

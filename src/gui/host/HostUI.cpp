@@ -192,10 +192,14 @@ namespace
 			if (!info || !info->IsValid())
 				continue;
 			const auto type = TitleIdParser(info->GetAppTitleId()).GetType();
-			if (type != TitleIdParser::TITLE_TYPE::BASE_TITLE && type != TitleIdParser::TITLE_TYPE::BASE_TITLE_DEMO && type != TitleIdParser::TITLE_TYPE::HOMEBREW)
+			// an update pasted over its game in one folder: shown as the game when the game itself is nowhere
+			const TitleId baseId = TitleIdParser::MakeBaseTitleId(info->GetAppTitleId());
+			const bool pasted = type == TitleIdParser::TITLE_TYPE::BASE_TITLE_UPDATE && info->GetFormat() == TitleInfo::TitleDataFormat::HOST_FS &&
+				std::none_of(list.begin(), list.end(), [&](TitleInfo* t) { return t && t->IsValid() && t->GetAppTitleId() == baseId; });
+			if (!pasted && type != TitleIdParser::TITLE_TYPE::BASE_TITLE && type != TitleIdParser::TITLE_TYPE::BASE_TITLE_DEMO && type != TitleIdParser::TITLE_TYPE::HOMEBREW)
 				continue;
 			GameEntry e;
-			e.titleId = info->GetAppTitleId();
+			e.titleId = pasted ? baseId : info->GetAppTitleId();
 			e.version = info->GetAppTitleVersion();
 			e.name = info->GetMetaTitleName();
 			if (e.name.empty())

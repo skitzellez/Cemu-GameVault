@@ -658,6 +658,12 @@ GameInfo2 CafeTitleList::GetGameInfo(TitleId titleId)
 		}
 	}
 
+	if (!gameInfo.IsValid() && gameInfo.HasUpdate() && gameInfo.GetUpdate().GetFormat() == TitleInfo::TitleDataFormat::HOST_FS)
+	{
+		cemuLog_log(LogType::Force, "Title {:016x}: no base found, the update's folder is taken as the whole game (v{})", baseTitleId, gameInfo.GetUpdate().GetAppTitleVersion());
+		gameInfo.UseUpdateAsBase();
+	}
+
 	// if this title can have AOC content then do a second scan
 	// todo - get a list of all AOC title ids from the base/update meta information
 	// for now we assume there is a direct match between the base titleId and the aoc titleId

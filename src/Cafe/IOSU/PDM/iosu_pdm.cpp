@@ -71,6 +71,7 @@ namespace iosu
 
 		void CreatePlaystats()
 		{
+			MakeDirectory(); // the first start: the folder is not there yet
 			PlayStats.fs = FileStream::createFile2(GetPDFile("PlayStats.dat"));
 			if (!PlayStats.fs)
 			{
